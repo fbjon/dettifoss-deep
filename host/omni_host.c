@@ -11,6 +11,7 @@
  *   key K down|up | tapkey K     (K: 0..26 = F3..G5, or w0..w15 white keys, b0..b10 black keys)
  *   strum A B [MS]               white keys A..B pressed in turn (down then up), MS apart (default 25)
  *   turn ENC N [MS]              (ENC: SELECT ALGO PRESET K1 K2 K3 K4; N detents, MS apart, default 80)
+ *   kpage N                      the Live page's knobs on page N (0 PLAY, 1 CHORDS, 2 ARP ...) at once
  *   spin ENC N                   N detents at once, exactly N (no acceleration)
  *   master N                     MASTER pot 0..4096
  *   midi B0 B1 B2                incoming USB MIDI message (hex bytes)
@@ -453,6 +454,32 @@ static int expect(const char *what, const char *val)
         got = ui_restore_answer();
     else if (!strcmp(what, "playing"))
         got = ui.playing;
+    else if (!strcmp(what, "snap"))                /* the Live pages' settings: Snap, the chords' Keys (0 P), the arp's
+                                                    * tempo, the knobs' page */
+        got = lv.snap;
+    else if (!strcmp(what, "keys"))
+        got = lv.mode;
+    else if (!strcmp(what, "arp_bpm"))
+        got = lv.abpm;
+    else if (!strcmp(what, "kpage"))
+        got = lv.page;
+    else if (!strcmp(what, "lead_sound"))          /* the Lead page: Sound (0 the Preset's), the kind sent, Glide
+                                                    * (ms), Vibrato, Press (%) */
+        got = lv.lsnd;
+    else if (!strcmp(what, "lead_kind"))
+        got = lv.lsnd ? lv.lsnd - 1 : lv.lpk;
+    else if (!strcmp(what, "lead_glide"))
+        got = lv.lglide * 10;
+    else if (!strcmp(what, "lead_vib"))
+        got = lv.lvib;
+    else if (!strcmp(what, "lead_press"))
+        got = lv.lpr;
+    else if (!strncmp(what, "mix", 3) && what[3] >= '0' && what[3] <= '3')   /* the Mix page: a layer's level, dB */
+        got = lv.mix[what[3] - '0'];
+    else if (!strcmp(what, "top"))                 /* the chord's top note, MIDI; its notes (0 the bass) */
+        got = lv.top;
+    else if (!strncmp(what, "note", 4) && what[4] >= '0' && what[4] <= '3')
+        got = lv.note[what[4] - '0'];
     else if (!strcmp(what, "fade"))                /* the PLAY fade x 100 */
         got = (int)(dr_fade * 100.0f + 0.5f);
     else if (!strcmp(what, "view"))
@@ -672,6 +699,10 @@ int main(int argc, char **argv)
         } else if (!strcmp(cmd, "page")) {          /* page V: page V at once, in no time (the pages moved in v0.3:
                                                     * the scripts kept their timing, sample for sample) */
             set_view(atoi(a));
+        } else if (!strcmp(cmd, "kpage")) {         /* kpage N: the Live page's knobs on page N (SELECT) at once, in
+                                                    * no time (Snap moved off ALGORITHM: the scripts kept their timing) */
+            lv.page = (uint8_t)atoi(a);
+            ui.sig[0] = ui.sig[2] = 0;
         } else if (!strcmp(cmd, "spin")) {
             int e = find_name(ENC_N, NE, a);
             if (e < 0) {

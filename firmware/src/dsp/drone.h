@@ -135,7 +135,8 @@ enum {
      * times, unused since 2026-10-18, so a sound takes no more room) */
     P_DARK,                         /* DARK-BRIGHT: the filters closed (down to 2.5 octaves) or opened, the waves softer or
                                      * brighter, the sub up toward dark (made up as Age is), the reverb's tail darker
-                                     * or open */
+                                     * or open; past +30 a high-pass thins the drones (the sound's character only:
+                                     * the notes stay) */
     P_THICK,                        /* THICKNESS: down, the voices go one by one (drone II's partner, drone II, drone I's
                                      * partner) to the bass alone; up, the partners on, detuned, wider, a little drive */
     P_MOTION,                       /* MOTION: down, still (Movement, Drift, the Swell's depth to 0); up, Movement and Drift
@@ -292,6 +293,10 @@ void dr_lead(int note_c, int gate);           /* the lead: a note (MIDI x 100), 
 #define DR_LEAD_KINDS 3
 void dr_lead_kind(int kind);                  /* the lead's sound: 0 Swell, 1 Glass, 2 Reed (a Preset's, as the pad's) */
 void dr_lead_press(int p);                    /* the held key's pressure, 0 .. 127: brighter, more vibrato */
+void dr_mix(int what, int db);                /* the mix: 0 the drones, 1 the pad, 2 the lead, 3 the arp, each
+                                               * -31 (off) .. +6 dB over its own level (0) */
+void dr_lead_set(int what, int v);            /* the lead's playing: 0 Glide (ms, 0 .. 1000), 1 Vibrato and 2 Press
+                                               * (% of the kind's, 0 .. 200) */
 /* the arp: the chord's tones one at a time while a chord sounds (in the pad path) */
 #define DR_ARP_BPM_MIN 40
 #define DR_ARP_BPM_MAX 220
