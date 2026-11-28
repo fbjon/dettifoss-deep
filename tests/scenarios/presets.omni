@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the PRESET encoder on Live steps through all 16 Presets, into the second bank (P9 .. P16) and back, one a detent,
+# stopping at either end.
+notips
+turn PRESET 7
+expect bank 3
+expect scene_at 7
+turn PRESET 1
+expect bank 7
+expect scene_at 0
+turn PRESET 20
+expect bank 7
+expect scene_at 7
+turn PRESET -8
+expect bank 3
+expect scene_at 7
+turn PRESET -20
+expect bank 3
+expect scene_at 0
+shot presets-0.png

@@ -34,7 +34,7 @@ static uint32_t proj_hash(void)
 #define II_(p) DR_GP(1, p)
 #define PRESET_N 100
 static const int16_t PRESET_CHANGES[][PRESET_N + 1] = {
-    /* P1 DETTIFOSS: the starting sound, a soft pad for chords: Niagara's (P6) without its eerie side. No Swell (its
+    /* P1 DETTIFOSS: the starting sound, a soft pad for chords: Niagara's (P2) without its eerie side. No Swell (its
      * breath had been most of the movement under a held chord), the filters breathing gently and less resonant (their
      * sweeps through each note's harmonics whistled), sine subs and none under drone II (its square had put a low
      * hum under the third), both waves a softer saw at one level, little delay wobble and Drift. Measured on a held
@@ -43,13 +43,9 @@ static const int16_t PRESET_CHANGES[][PRESET_N + 1] = {
     {P_PULSE, 0, I_(GP_FLFO_DEPTH), 35, II_(GP_FLFO_DEPTH), -35, I_(GP_RESO), 100, II_(GP_RESO), 100, P_SUBW_0, 1,
      P_SUBW_1, 1, II_(GP_MIX), 0, I_(GP_WAVE), 60, II_(GP_WAVE), 60, I_(GP_LEVEL), 66, II_(GP_LEVEL), 66,
      P_DLY_LFO_DEPTH, 5, P_DLY_MIX, 18, P_DRIFT, 15, P_LFO_W2, 1, -1},
-    /* P2 WIDE: P1 spread out: both waves saws, their partners detuned wide (18 and 14 cents), the drones apart in the
-     * stereo, a Wide delay and EMBERS' chorus hall (Niagara's P2), a touch of Character to round the saws' edges */
-    {P_PULSE, 0, I_(GP_FLFO_DEPTH), 30, II_(GP_FLFO_DEPTH), -30, I_(GP_RESO), 100, II_(GP_RESO), 100, P_SUBW_0, 1,
-     P_SUBW_1, 1, II_(GP_MIX), 0, I_(GP_WAVE), 67, II_(GP_WAVE), 67, I_(GP_DETUNE), 60, II_(GP_DETUNE), 45,
-     I_(GP_CUTOFF), 640, II_(GP_CUTOFF), 660,
-     I_(GP_LEVEL), 58, II_(GP_LEVEL), 58, P_WIDTH, 100, P_DLY_TYPE, 1, P_DLY_MIX, 20, P_DLY_LFO_DEPTH, 8,
-     P_REV_TYPE, 3, P_REV_MIX, 45, P_DRIFT, 25, P_LFO_W2, 1, -1},
+    /* P2 WIDE: Niagara's starting sound (0.2's P1) without its Swell, whose breath had dipped the level by 12 dB
+     * under a chord; the filters still breathe against each other. Levels 3 dB under Niagara's, with P1 */
+    {P_PULSE, 0, I_(GP_LEVEL), 68, II_(GP_LEVEL), 55, -1},
     /* P3 FELT: soft and close: near-triangles with sine subs (SIBYL's soft waves, Niagara's P8), the filters low and
      * barely resonant, breathing slowly; a short dark Hall, little delay, Character for softer edges */
     {P_PULSE, 0, I_(GP_FLFO_DEPTH), 20, II_(GP_FLFO_DEPTH), -20, I_(GP_RESO), 40, II_(GP_RESO), 40, P_SUBW_0, 1,
@@ -73,22 +69,28 @@ static const int16_t PRESET_CHANGES[][PRESET_N + 1] = {
      II_(GP_DRIVE), 60, II_(GP_LEVEL), 100, II_(GP_FLFO_DEPTH), -100, II_(GP_FLFO_DEST), 1, P_LFO_RATE, 61,
      P_DLY_TIME, 85, P_DLY_REPEATS, 45, P_DLY_MIX, 15, P_REV_MIX, 40, P_REV_TYPE, 1, P_FEEDBACK, 30, P_CHAR, 27,
      P_DLY_TYPE, 1, P_REV_LEN, 75, P_REV_DAMP, 80, P_PULSE_RATE, 0, P_PULSE_DEPTH, 60, P_PULSE_SHAPE, 0, -1},
-    /* P6 NIAGARA: Niagara Drift's starting sound (0.2's P1, unchanged): the defaults */
-    {-1},
+    /* P6 HAZE (P2 WIDE before): P1 spread out: both waves saws, their partners detuned wide (18 and 14 cents), the
+     * drones apart in the stereo, a Wide delay and EMBERS' chorus hall (Niagara's P2), the Wide saws pad */
+    {P_PULSE, 0, I_(GP_FLFO_DEPTH), 30, II_(GP_FLFO_DEPTH), -30, I_(GP_RESO), 100, II_(GP_RESO), 100, P_SUBW_0, 1,
+     P_SUBW_1, 1, II_(GP_MIX), 0, I_(GP_WAVE), 67, II_(GP_WAVE), 67, I_(GP_DETUNE), 60, II_(GP_DETUNE), 45,
+     I_(GP_CUTOFF), 640, II_(GP_CUTOFF), 660,
+     I_(GP_LEVEL), 58, II_(GP_LEVEL), 58, P_WIDTH, 100, P_DLY_TYPE, 1, P_DLY_MIX, 20, P_DLY_LFO_DEPTH, 8,
+     P_REV_TYPE, 3, P_REV_MIX, 45, P_DRIFT, 25, P_LFO_W2, 1, -1},
     /* P7 SONAR: drone I at 2.7 Hz: a click each cycle through the delay, drone II's resonant filter singing as it
      * sweeps */
     {I_(GP_PITCH), -1900, I_(GP_MIX), 0, I_(GP_CUTOFF), 900, I_(GP_LEVEL), 64, I_(GP_PARTNER), 0,
      II_(GP_PITCH), 4500, II_(GP_WAVE), 67, II_(GP_CUTOFF), 620, II_(GP_RESO), 850, II_(GP_LEVEL), 88,
      P_LFO_RATE, 94, P_PULSE, 0, P_DLY_TIME, 45, P_DLY_MIX, 40, P_REV_TYPE, 1, P_DLY_TYPE, 0, P_REV_LEN, 55,
      P_DLY_DRIVE, 25, -1},
-    /* P8 SIBYL: a voice: D4 and F#5, sines, the LFO morphing each wave (the "ah"), a gentle Swell, a bright Cathedral
-     * (0.2's Heaven, moving more) */
+    /* P8 SIBYL: a voice: D4 and F#5, sines, the LFO morphing each wave (the "ah"), a gentle Swell, a Cathedral
+     * (0.2's Heaven, moving more); its tail shorter and darker, the delay's repeats fewer, so the last chord doesn't
+     * hang under the next (in tune with the chord: 85 % of the sound before, 93 % after) */
     {I_(GP_PITCH), 6200, I_(GP_WAVE), 0, I_(GP_INTERVAL), 9, I_(GP_DETUNE), 15, I_(GP_MIX), 0, I_(GP_CUTOFF), 950,
      I_(GP_RESO), 50, I_(GP_LEVEL), 65, I_(GP_OLFO_DEPTH), 65, I_(GP_OLFO_DEST), 1, II_(GP_PITCH), 7800,
      II_(GP_WAVE), 10, II_(GP_INTERVAL), 13, II_(GP_DETUNE), 15, II_(GP_MIX), 0, II_(GP_CUTOFF), 950,
      II_(GP_RESO), 50, II_(GP_LEVEL), 61, II_(GP_OLFO_DEPTH), 75, II_(GP_OLFO_DEST), 1, P_DRIFT, 40, P_PULSE_RATE, 8,
-     P_PULSE_DEPTH, 30, P_PULSE_SHAPE, 0, P_DLY_TIME, 80, P_DLY_REPEATS, 60, P_REV_MIX, 65, P_MOVE, 55,
-     P_DLY_TYPE, 1, P_REV_LEN, 92, P_REV_DAMP, 20, -1},
+     P_PULSE_DEPTH, 30, P_PULSE_SHAPE, 0, P_DLY_TIME, 80, P_DLY_REPEATS, 30, P_REV_MIX, 65, P_MOVE, 55,
+     P_DLY_TYPE, 1, P_REV_LEN, 70, P_REV_DAMP, 45, -1},
     /* P9 HOWL: D2 and Eb2 grinding, Feedback 85, a random LFO on the filters, quick enough
      * that the grind comes back however Howl is started (Evan, 2026-11-10; 0.2's P9); no Swell (2026-11-14) */
     {I_(GP_PITCH), 3800, I_(GP_CUTOFF), 740, I_(GP_RESO), 600, I_(GP_DRIVE), 75, I_(GP_LEVEL), 92,
@@ -150,12 +152,12 @@ static const int16_t PRESET_CHANGES[][PRESET_N + 1] = {
      P_DLY_MIX, 0, P_REV_MIX, 0, P_DLY_LFO_DEPTH, 0, P_II_OUT, 1, P_MOVE, 0, -1},
 };
 #define NPRESETS ((int)(sizeof PRESET_CHANGES / sizeof PRESET_CHANGES[0]))
-static const char *const PRESET_NAME[] = {"DETTIFOSS", "WIDE", "FELT", "DREAMHOUSE", "ABYSS", "NIAGARA", "SONAR", "SIBYL",
+static const char *const PRESET_NAME[] = {"DETTIFOSS", "WIDE", "FELT", "DREAMHOUSE", "ABYSS", "HAZE", "SONAR", "SIBYL",
                                           "HOWL", "CISTERN", "PISTON", "ASHRAM", "TELEGRAPH", "TAPE", "FALLING", "BARE"};
 _Static_assert(sizeof PRESET_NAME / sizeof PRESET_NAME[0] == NPRESETS, "a name for each Preset");
 /* the pad Thickness brings in under a chord and the lead's sound, a Preset's (one index for both, drone.h's
  * DR_PAD_KINDS and DR_LEAD_KINDS; fixed for now, not saved: a sound recalled from a bank keeps the one before) */
-static const uint8_t PRESET_PAD[] = {0, 1, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t PRESET_PAD[] = {0, 0, 2, 0, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0};
 _Static_assert(sizeof PRESET_PAD == NPRESETS, "a pad for each Preset");
 int preset_pad(int bank, int n)
 {

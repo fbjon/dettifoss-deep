@@ -1248,8 +1248,8 @@ static void scene_play(int bank, int n)
 static void preset_go(int n)
 {
     int k;
-    proj.bank = BANK_PRESETS;
-    scene_recall(n, 1);
+    proj.bank = n >= NPLAY ? BANK_PRESETS2 : BANK_PRESETS;   /* P9 .. P16: the Presets' second bank */
+    scene_recall(n >= NPLAY ? n - NPLAY : n, 1);
     for (k = P_DARK; k <= P_SPACE; k++)
         ui.morph_to[k] = proj.par[k];
 }

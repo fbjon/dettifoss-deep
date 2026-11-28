@@ -808,9 +808,9 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "notips"))            /* every one-time tip seen (the manual's pictures) */
             memset(proj.seen, 0xFF, sizeof proj.seen);
         else if (!strcmp(cmd, "niagara") || !strcmp(cmd, "classic")) {   /* Niagara Drift's starting sound (the engine's
-                                                    * defaults; P6), for the scenarios made on it (they test the controls,
-                                                    * not the starting sound); "classic" goes on to its sound before
-                                                    * 2026-10-17 */
+                                                    * defaults; P2 WIDE without its Swell), for the scenarios made on
+                                                    * it (they test the controls, not the starting sound); "classic"
+                                                    * goes on to its sound before 2026-10-17 */
             int p;
             for (p = 0; p < DR_NPARAMS; p++)     /* the engine started again on them, as at boot: no glide from P1 */
                 proj.par[p] = dr_param_info(p)->def;

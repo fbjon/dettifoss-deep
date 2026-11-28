@@ -651,19 +651,23 @@ static void live_snap(int32_t e)               /* Snap (CHORDS' KNOB 1) */
     ui.act_t = plat_ms();
 }
 
-#define LV_NPRESET 3                           /* the PRESET encoder's: P1 .. P3 */
+#define LV_NPRESET 16                           /* the PRESET encoder's: every Preset (two banks of NPLAY) */
 static void live_preset(int32_t e)             /* PRESETS on the page: the next or previous Preset */
 {
-    int n = proj.bank == BANK_PRESETS && ui.scene_at >= 0 && ui.scene_at < LV_NPRESET ? ui.scene_at : lv.preset;
+    const int at = ui.scene_at < 0 || ui.scene_at >= NPLAY ? -1
+                   : proj.bank == BANK_PRESETS ? ui.scene_at : proj.bank == BANK_PRESETS2 ? NPLAY + ui.scene_at : -1;
+    int n = at >= 0 ? at : lv.preset;
     char *q = ui.glab[1];
     n += e > 0 ? 1 : -1;
     n = n < 0 ? 0 : n >= LV_NPRESET ? LV_NPRESET - 1 : n;
-    if (n != lv.preset || ui.scene_at != n)
+    if (n != lv.preset || at != n)
         preset_go(n);
     lv.preset = (uint8_t)n;
     scopy(ui.glab[0], "PRESET");
     *q++ = 'P';
-    *q++ = (char)('1' + n);
+    itoa_u((uint32_t)n + 1u, q);
+    while (*q)
+        q++;
     *q++ = ' ';
     scopy(q, preset_name(n));
     ui.glab_until = plat_ms() + 1500u;
