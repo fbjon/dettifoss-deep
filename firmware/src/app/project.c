@@ -84,7 +84,7 @@ static const int16_t PRESET_CHANGES[][PRESET_N + 1] = {
      P_DLY_DRIVE, 25, -1},
     /* P8 SIBYL: a voice: D4 and F#5, sines, the LFO morphing each wave (the "ah"), a gentle Swell, a Cathedral
      * (0.2's Heaven, moving more); its tail shorter and darker, the delay's repeats fewer, so the last chord doesn't
-     * hang under the next (in tune with the chord: 85 % of the sound before, 93 % after) */
+     * hang under the next (in tune with the chord: 85 % of the sound before, 96 % after) */
     {I_(GP_PITCH), 6200, I_(GP_WAVE), 0, I_(GP_INTERVAL), 9, I_(GP_DETUNE), 15, I_(GP_MIX), 0, I_(GP_CUTOFF), 950,
      I_(GP_RESO), 50, I_(GP_LEVEL), 65, I_(GP_OLFO_DEPTH), 65, I_(GP_OLFO_DEST), 1, II_(GP_PITCH), 7800,
      II_(GP_WAVE), 10, II_(GP_INTERVAL), 13, II_(GP_DETUNE), 15, II_(GP_MIX), 0, II_(GP_CUTOFF), 950,
