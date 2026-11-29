@@ -120,7 +120,7 @@ static const int16_t PRESET_CHANGES[][PRESET_N + 1] = {
     {I_(GP_PITCH), 3800, I_(GP_CUTOFF), 600, I_(GP_LEVEL), 88, I_(GP_FLFO_DEPTH), 0, II_(GP_WAVE), 100,
      II_(GP_RESO), 720, II_(GP_DRIVE), 50, II_(GP_LEVEL), 100, II_(GP_PARTNER), 0, II_(GP_OLFO), 1,
      II_(GP_OLFO_DEPTH), -70, II_(GP_FLFO), 1, II_(GP_FLFO_DEPTH), 40, P_LFO_RATE, 113, P_LFO_W1, 10, P_GLIDE, 0,
-     P_PULSE_RATE, 9, P_PULSE_DEPTH, 35, P_PULSE_SHAPE, 0, P_DLY_TIME, 40, P_DLY_REPEATS, 45, P_DLY_MIX, 30,
+     P_PULSE_RATE, 9, P_PULSE_DEPTH, 35, P_PULSE_SHAPE, 0, P_DLY_TIME, 103, P_DLY_REPEATS, 45, P_DLY_MIX, 30,
      P_REV_MIX, 20, P_WANDER, 10, P_WSCALE, 2, P_DLY_TYPE, 2, -1},
     /* P13 FALLING: on LMY: sines on E4 and G3, the filters opening, a slow falling top, Feedback 64, Wander slow in
      * the bass */
@@ -174,8 +174,8 @@ int preset_pad(int bank, int n)
 static const int8_t PRESET_ARP[][8] = {
     PA_DEF,
     {3, PA(0, 2), 40, -1, 0, 0, 0, 0},          /* P2 WIDE: sixteenths, up two octaves, the first under */
-    PA_DEF,
-    {1, PA(0, 0), 40, DR_SAW, -6, 12, 0, 2},    /* P4 SIBYL: a darkened saw an octave up, over the voice */
+    {3, PA(3, 0), 40, -1, 0, 0, 0, 0},          /* P3 FELT: sixteenths, random */
+    {3, PA(1, 0), 40, DR_TRI, 0, 12, 0, 6},     /* P4 SIBYL: sixteenths down, a triangle an octave over the voice */
     {3, PA(7, 0), 40, -1, 0, 0, 0, 0},          /* P5 HAZE: sixteenths, the top note between the others */
     PA_DEF,
     {1, PA(2, 1), 40, DR_SQUARE, 0, 0, 0, -2},  /* P7 CISTERN: a square, up and down two octaves */
@@ -183,9 +183,13 @@ static const int8_t PRESET_ARP[][8] = {
     {3, PA(4, 1), 40, -1, 0, 0, 1, 0},          /* P9 TAPE: sixteenths of a triad, down two and up one */
     PA_DEF,
     {1, PA(2, 0), 40, DR_TRI, -12, 12, 0, 0},   /* P11 ASHRAM: up and down an octave higher, near a sine */
-    {1, PA(0, 0), 25, DR_SQUARE, 0, 12, 0, 3},  /* P12 TELEGRAPH: a square, short, an octave up */
+    {1, PA(0, 0), 25, DR_SQUARE, 0, 12, 0, 3},  /* P12 TELEGRAPH: a square, short, an octave up; the delay a dotted
+                                                 * eighth at 90 BPM, a little less */
     {1, PA(0, 0), 15, DR_TRI, -6, 0, 0, 0},     /* P13 FALLING: a soft triangle, short */
-    PA_DEF, PA_DEF, PA_DEF};
+    {2, PA(0, 0), 40, DR_SQUARE, 0, 0, 0, 3},   /* P14 PISTON: a square in triplets */
+    PA_DEF,
+    {1, PA(2, 0), 40, DR_TRI, 6, 0, 0, 5},      /* P16 BARE: a triangle up and down */
+};
 _Static_assert(sizeof PRESET_ARP / sizeof PRESET_ARP[0] == NPRESETS, "an arp for each Preset");
 const int8_t *preset_arp(int bank, int n)
 {
