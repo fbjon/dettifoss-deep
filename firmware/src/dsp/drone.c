@@ -710,7 +710,7 @@ void dr_lead_set(int what, int v)
         post(C_LEAD, 4 + what, v < 0 ? 0 : v > (what ? 200 : 1000) ? (what ? 200 : 1000) : v);
 }
 void dr_arp(int on) { post(C_ARP, 255, on ? 1 : 0); }
-void dr_arp_set(int what, int v) { post(C_ARP, what & 3, v); }
+void dr_arp_set(int what, int v) { post(C_ARP, what >= 0 && what < 9 ? what : 3, v); }
 /* the pad path's (C_PAD: a = voice * 4 + what, or PAD_G + what for the whole path) */
 #define PAD_G (4 * DR_PAD_N)
 void dr_pad_voice(int i, int note_c, int pan, int level)
@@ -1063,14 +1063,17 @@ static float ld_glk = 1.0f / 0.07f, ld_vibk = 1.0f, ld_presk = 1.0f;   /* the pl
 /* THE ARP: the chord's tones in the octave over the bass, one at a time in a pattern, each a plucked note (a quick
  * attack, a decay as long as Length says, a low-pass closing with it, a little quieter up high) on four voices in
  * turn, so tails overlap; the steps on
- * the beat, the arp's own tempo or a MIDI clock's. It plays while a chord sounds (not through a rest). Its wave is
- * the pad's kind's (Saws a saw, Wide saws a saw, Felt a triangle). In the pad path, after the pad's filter and
- * chorus; set here (drain, arp_follow) before the hand-over, rendered by the core that renders the pad path */
+ * the beat, the arp's own tempo or a MIDI clock's. It plays while a chord sounds (not through a rest; a step that
+ * falls in the short rest between two chords plays as the next one comes). Its wave is the pad's kind's (Saws a saw,
+ * Wide saws a saw, Felt a triangle) unless a Preset sets its own sound (dr_arp_set). In the pad path, after the
+ * pad's filter and chorus; set here (drain, arp_follow) before the hand-over, rendered by the core that renders the
+ * pad path */
 #define AR_N 4
 #define AR_LVL 0.5f                              /* a note at its peak; less as the tails overlap (arp_follow) */
 static const uint8_t AR_DIV[DR_ARP_NDIV] = {1, 2, 3, 4};   /* steps a beat: 1/4, 1/8, 1/8T, 1/16 */
-static const uint8_t AR_WAVE[3] = {DR_SAW, DR_SAW, DR_TRI};
-static const float AR_G[3] = {1.0f, 1.0f, 0.5f};   /* (the triangle through the same filter: 6 dB louder) */
+static const uint8_t AR_WAVE[3] = {DR_SAW, DR_SAW, DR_TRI};   /* the pad's kind's, unless a Preset says (ar.wv) */
+static const float AR_G[4] = {0.5f, 0.5f, 1.0f, 0.7f};   /* each wave's (the triangle through the same filter: 6 dB
+                                                 * louder than the saw; the sine as loud; the square 3 dB) */
 typedef struct {
     float ph, inc, env, amp, s1, s2, gl, gr, note, kg;   /* kg: the note's gain (lower up high) */
 } arv_t;
@@ -1079,9 +1082,12 @@ static struct {
     float ph, inc;                              /* the step's phase (0 .. 1) at the block's start, a sample's step */
     float note[4], dec, g;                      /* the tones (ascending, MIDI); a note's decay per second; the level */
     float last;                                 /* the last note played (MIDI): a new chord goes on from it */
+    float bright, shift, lg;                    /* a Preset's: octaves on the filter, the register (semitones), gain */
     uint32_t step, rnd;
     uint8_t on, play, nn, pat, div, bpm, len, next, live, wave, hl;   /* hl: last holds a note */
-} ar __attribute__((aligned(32))) = {.bpm = 90, .div = 1, .len = 40, .rnd = 12345u};
+    uint8_t triad, rest, pend;                  /* rest: a rest between two chords; pend: a step fell in it */
+    int8_t wv;                                  /* a Preset's wave, -1 the pad's kind's */
+} ar __attribute__((aligned(32))) = {.bpm = 90, .div = 1, .len = 40, .rnd = 12345u, .lg = 1.0f, .wv = -1};
 /* THE PAD PATH'S VOICES (drone.h): set by drain, the rest by the core that renders them. pv_live: how many sound,
  * as the last block left them (or a level just set), read here at the next block's start */
 #define PV_GAIN 0.2f                          /* a voice at level 100, before its pan */
@@ -1821,7 +1827,7 @@ static void pad_chord_set(float glide)          /* the sounding half's notes, sp
     tone[3] = (float)(chs_main[1] + chs_iv[1]) * 0.01f;
     on[0] = on[2] = 1;
     on[1] = chs_pon[0];
-    on[3] = chs_pon[1];
+    on[3] = chs_pon[1] && !ar.triad;             /* (a triad: the voicing's least needed tone left out) */
     for (k = 0; k < pk->n; k++) {
         const padsec_t *q = &pk->sec[k];
         const float det = q->d0 + q->dd * t;
@@ -2146,8 +2152,18 @@ static void drain(void)
                 ar.div = (uint8_t)(b < 0 ? 0 : b >= DR_ARP_NDIV ? DR_ARP_NDIV - 1 : b);
             else if (a == 2)
                 ar.pat = (uint8_t)(b < 0 ? 0 : b >= DR_ARP_NPAT ? DR_ARP_NPAT - 1 : b);
-            else
+            else if (a == 3)
                 ar.len = (uint8_t)(b < 0 ? 0 : b > 100 ? 100 : b);
+            else if (a == 4)
+                ar.wv = (int8_t)(b < -1 ? -1 : b > DR_SQUARE ? DR_SQUARE : b);
+            else if (a == 5)
+                ar.bright = (float)(b < -36 ? -36 : b > 12 ? 12 : b) * (1.0f / 12.0f);
+            else if (a == 6)
+                ar.shift = (float)(b < -12 ? -12 : b > 24 ? 24 : b);
+            else if (a == 7)
+                ar.triad = (uint8_t)(b != 0);
+            else
+                ar.lg = fm_exp2f((float)(b < -24 ? -24 : b > 6 ? 6 : b) * (1.0f / 6.0206f));
             break;
         case C_PANIC: {
             int g;
@@ -3474,29 +3490,37 @@ static __attribute__((noinline)) void lead_run(uint32_t n)             /* into p
     }
 }
 
-/* the arp's run of L notes, the tones over one octave or two: the first above the last note played (up), or the last
- * under it (down); -1 none (half a semitone apart: a tone gliding to its next chord's isn't a new one) */
+/* the arp's i-th tone of its run: the chord's tones over the bass, then (two octaves) an octave up, or with the
+ * first under, those an octave down first */
+static float arp_val(int i)
+{
+    const int nn = ar.nn, oct = ar.pat % DR_ARP_NOCT;
+    return ar.note[i % nn] + (float)(12 * (i / nn) - (oct == 2 ? 12 : 0));
+}
+/* the arp's run of L notes: the first above the last note played (up), or the last under it (down); -1 none (half
+ * a semitone apart: a tone gliding to its next chord's isn't a new one) */
 static int arp_from(int L, int up)
 {
     int i;
     if (up) {
         for (i = 0; i < L; i++)
-            if (ar.note[i % ar.nn] + (float)(12 * (i / ar.nn)) > ar.last + 0.5f)
+            if (arp_val(i) > ar.last + 0.5f)
                 return i;
         return -1;
     }
     for (i = L - 1; i >= 0; i--)
-        if (ar.note[i % ar.nn] + (float)(12 * (i / ar.nn)) < ar.last - 0.5f)
+        if (arp_val(i) < ar.last - 0.5f)
             return i;
     return -1;
 }
 
-/* the arp's next note (the pattern: up, down, up and down, random; over one octave or two). Up, down and up and down
- * go on from the last note played, whatever the chord now: the next tone up (or down) from it, turning at the ends as
- * the pattern does, so a new chord continues the line rather than starting over */
+/* the arp's next note (the pattern: up, down, up and down, random, down two and up one, the top or the lowest tone
+ * between the others; over one octave or two). Up, down and up and down go on from the last note played, whatever
+ * the chord now: the next tone up (or down) from it, turning at the ends as the pattern does, so a new chord
+ * continues the line rather than starting over */
 static float arp_note(void)
 {
-    const int nn = ar.nn, two = ar.pat & 1, L = nn * (two ? 2 : 1), kind = ar.pat >> 1;
+    const int nn = ar.nn, L = nn * (ar.pat % DR_ARP_NOCT ? 2 : 1), kind = ar.pat / DR_ARP_NOCT;
     int i;
     if (ar.hl && kind < 3 && L > 1) {           /* where the line goes on: the step that plays it */
         if (kind == 0) {
@@ -3524,13 +3548,20 @@ static float arp_note(void)
     } else if (kind == 2 && L > 1) {             /* up and down: the ends once */
         const int per = 2 * L - 2, k = (int)(ar.step % (uint32_t)per);
         i = k < L ? k : per - k;
+    } else if (kind == 4 && L > 2) {             /* down two, up one: from the top, a step lower each three */
+        const int k = (int)(ar.step % (uint32_t)(3 * (L - 2)));
+        i = L - 1 - k / 3 - k % 3;               /* (4 3 2, 3 2 1, 2 1 0 on five tones) */
+    } else if (kind >= 5 && L > 1) {             /* a pedal: the top (the lowest) every other step, the others
+                                                  * going up between */
+        const int k = (int)(ar.step % (uint32_t)(2 * (L - 1))), o = k >> 1;
+        i = kind == 5 ? (k & 1 ? L - 1 : o) : (k & 1 ? 1 + o : 0);
     } else {
         i = (int)(ar.step % (uint32_t)L);
-        i = kind == 1 ? L - 1 - i : i;
+        i = kind == 1 || kind == 4 ? L - 1 - i : i;
     }
     ar.next = (uint8_t)i;
     ar.step++;
-    ar.last = ar.note[i % nn] + (float)(12 * (i / nn));
+    ar.last = arp_val(i);
     ar.hl = 1;
     return ar.last;
 }
@@ -3541,9 +3572,14 @@ static __attribute__((noinline)) void arp_run(uint32_t n)
     for (j0 = 0; j0 < n; j0 += CR) {
         const uint32_t je = j0 + CR < n ? j0 + CR : n;
         const float dt = (float)(je - j0) * (1.0f / DR_SR), inv = 1.0f / (float)(je - j0);
+        int st;
         ar.ph += ar.inc * (float)(je - j0);
-        if (ar.ph >= 1.0f) {                     /* a step (on the control rate's 16 samples: 0.36 ms) */
+        st = ar.ph >= 1.0f;                      /* a step (on the control rate's 16 samples: 0.36 ms) */
+        if (st)
             ar.ph -= ar.ph >= 2.0f ? fm_floorf(ar.ph) : 1.0f;
+        if (st || (ar.pend && ar.play)) {        /* (a step in a rest between two chords, a tap's: played as the next
+                                                  * chord comes, not left out; gone at the next step) */
+            ar.pend = (uint8_t)(!ar.play && ar.rest && !ar.pend);
             if (ar.play && ar.nn) {
                 arv_t *v = &ar.v[ar.step % AR_N];
                 const float pan = ar.step & 1u ? 0.35f : -0.35f;
@@ -3566,8 +3602,9 @@ static __attribute__((noinline)) void arp_run(uint32_t n)
             v->amp = a + (v->env - a) * fm_minf(dt * (1.0f / 0.003f), 1.0f);   /* (a 3 ms attack, no click) */
             v->amp = v->amp < 1e-5f && v->env <= 0.0f ? 0.0f : v->amp;
             da = (v->amp - a) * inv;
-            fc = 440.0f * fm_exp2f((v->note - 69.0f) * (1.0f / 12.0f) + 1.0f + 3.0f * v->env);   /* an octave over
-                                                     * the note, up to four as it's plucked; never over 5 kHz */
+            fc = 440.0f * fm_exp2f((v->note - 69.0f) * (1.0f / 12.0f) + 1.0f + 3.0f * v->env + ar.bright);   /* an
+                                                     * octave over the note (a Preset's brightness moves it), up to
+                                                     * four as it's plucked; never over 5 kHz */
             g = fm_tanf(FM_PI * fm_minf(fc, 5000.0f) * (1.0f / DR_SR));
             a1 = 1.0f / (1.0f + g * (g + 1.3f));
             a2 = g * a1;
@@ -3706,18 +3743,20 @@ void dr_pad_run(void)
  * and still with it down */
 static void arp_follow(void)                     /* the arp's tones and its beat, for the block about to be rendered */
 {
-    const float b = (float)chs_main[0] * 0.01f + 12.0f;   /* the octave over the bass */
+    const float b = (float)chs_main[0] * 0.01f + 12.0f + ar.shift;   /* the octave over the bass (or a Preset's
+                                                     * register) */
     float t[4], x;
     int on[4], i, k, n = 0;
     ar.play = (uint8_t)(ar.on && ch_on && !cr.rest);
-    ar.wave = AR_WAVE[pad_kind];
+    ar.rest = (uint8_t)(ar.on && ch_on && cr.rest);
+    ar.wave = ar.wv >= 0 ? (uint8_t)ar.wv : AR_WAVE[pad_kind];
     t[0] = (float)chs_main[0] * 0.01f;
     t[1] = (float)(chs_main[0] + chs_iv[0]) * 0.01f;
     t[2] = (float)chs_main[1] * 0.01f;
     t[3] = (float)(chs_main[1] + chs_iv[1]) * 0.01f;
     on[0] = on[2] = 1;
     on[1] = chs_pon[0];
-    on[3] = chs_pon[1];
+    on[3] = chs_pon[1] && !ar.triad;             /* (a triad: the voicing's least needed tone left out) */
     for (i = 0; i < 4; i++) {                    /* folded into the octave over the bass (close, not the voicing's
                                                   * spread: its top two octaves up had pierced), ascending, once each,
                                                   * the partners that are off left out */
@@ -3746,7 +3785,8 @@ static void arp_follow(void)                     /* the arp's tones and its beat
     {                                            /* Length 0 .. 100: a decay of a twentieth of a step .. 2.5 steps */
         const float l = (float)ar.len * 0.01f, steps = 0.05f + 2.5f * l * l;
         ar.dec = 1.0f / (steps / (ar.inc * DR_SR) + 0.02f);
-        ar.g = AR_LVL * AR_G[pad_kind] / fm_sqrtf(1.0f + steps) * mx[MX_ARP];  /* (as long tails pile up: about the same loudness) */
+        ar.g = AR_LVL * AR_G[ar.wave] * ar.lg / fm_sqrtf(1.0f + steps) * mx[MX_ARP];   /* (as long tails pile up:
+                                                                                       * about the same loudness) */
     }
 }
 

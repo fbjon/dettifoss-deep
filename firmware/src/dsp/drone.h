@@ -301,9 +301,16 @@ void dr_lead_set(int what, int v);            /* the lead's playing: 0 Glide (ms
 #define DR_ARP_BPM_MIN 40
 #define DR_ARP_BPM_MAX 220
 #define DR_ARP_NDIV 4                          /* steps a beat: 1/4, 1/8, 1/8T, 1/16 */
-#define DR_ARP_NPAT 8                          /* Up, Up 2 oct, Down, Down 2, Up-down, Up-down 2, Random, Random 2 */
+#define DR_ARP_NKIND 7                         /* Up, Down, Up-down, Random, Cascade (down 2, up 1), Top pedal,
+                                                * Low pedal */
+#define DR_ARP_NOCT 3                          /* over one octave, two (up), two (the first under) */
+#define DR_ARP_NPAT (DR_ARP_NKIND * DR_ARP_NOCT)   /* a pattern: kind * DR_ARP_NOCT + octaves */
 void dr_arp(int on);
-void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock wins), 1 division, 2 pattern, 3 length */
+void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock wins), 1 division, 2 pattern, 3 length;
+                                                * a Preset's sound: 4 wave (DR_SINE .. DR_SQUARE, -1 the pad's kind's),
+                                                * 5 brightness (semitones on its filter, -36 .. 12), 6 register
+                                                * (semitones, -12 .. 24), 7 triad (1: the chord's fourth tone left out),
+                                                * 8 level (dB, -24 .. 6) */
 #define DR_SNAP_LEGATO 34                      /* Snap's three parts: 0 .. 33 a wash, 34 .. 66 legato, 67 .. 100 a pad's */
 #define DR_SNAP_PAD 67                         /* attack (drone.c, snap_ms) */
 

@@ -92,7 +92,8 @@ typedef struct {
                                           * (0, so a project from before them loads as it sounded); -31 off */
     } pl;
 } project_t;
-#define PLAYER_SET 2u                    /* (1: saved before the lead's, which start as the defaults) */
+#define PLAYER_SET 3u                    /* (1: saved before the lead's, which start as the defaults; 2: before the
+                                          * arp's seven pattern kinds) */
 _Static_assert(sizeof(project_t) <= PLAT_STORE_MAX, "the project must fit one flash object");
 
 typedef struct {                         /* banks B and C, and the Presets saved over (before 2026-10-19): an object each */
@@ -121,6 +122,7 @@ extern int proj_note_moved, proj_note_stored, proj_note_presets;   /* the load's
 int scene_has(int bank, int n);                 /* scene n of a bank holds a sound */
 const int16_t *scene_get(int bank, int n);   /* scene n of a bank, or 0 if empty (a Preset's: until another is asked for) */
 int preset_pad(int bank, int n);         /* a Preset's pad kind (dr_pad_kind); -1: not a Preset */
+const int8_t *preset_arp(int bank, int n);   /* a Preset's arp: division, pattern, length, dr_arp_set 4-8; 0: not one */
 const char *preset_name(int n);          /* the Preset's name (P1 "DETTIFOSS" ..) */
 int scene_put(int bank, int n);         /* the sound now into scene n of a bank of yours (marks it to save); 0 ok */
 void project_apply(void);                /* every value to the engine (boot, load) */

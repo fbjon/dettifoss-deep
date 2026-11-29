@@ -20,7 +20,7 @@ wait 2700
 tapkey 0
 wait 3000
 press ARP
-turn K3 4
+turn K3 7
 wait 300
 shot arp-pattern.png
 turn K2 2

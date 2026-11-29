@@ -675,8 +675,10 @@ static void live_preset(int32_t e)             /* PRESETS on the page: the next 
 }
 
 static const char *const ARP_DIV_NAME[DR_ARP_NDIV] = {"1/4", "1/8", "1/8T", "1/16"};
-static const char *const ARP_PAT_NAME[DR_ARP_NPAT] = {"UP", "UP 2 OCT", "DOWN", "DOWN 2 OCT", "UP-DOWN", "UP-DOWN 2 OCT",
-                                                       "RANDOM", "RANDOM 2 OCT"};
+static const char *const ARP_PAT_NAME[DR_ARP_NPAT] = {
+    "UP", "UP 2 OCT", "UP 2 OCT LOW", "DOWN", "DOWN 2 OCT", "DOWN 2 OCT LOW", "UP-DOWN", "UP-DOWN 2 OCT",
+    "UP-DOWN 2 LOW", "RANDOM", "RANDOM 2 OCT", "RANDOM 2 LOW", "CASCADE", "CASCADE 2 OCT", "CASCADE 2 LOW",
+    "TOP PEDAL", "TOP PEDAL 2 OCT", "TOP PEDAL 2 LOW", "LOW PEDAL", "LOW PEDAL 2 OCT", "LOW PEDAL 2 LOW"};
 static void live_arp(void)                     /* ARP tapped on the page: the arp on / off */
 {
     lv.arp ^= 1u;
@@ -770,6 +772,17 @@ static void live_lead_kind(int k)              /* a Preset's lead kind (-1: not 
     if (k >= 0 && k < DR_LEAD_KINDS)
         lv.lpk = (uint8_t)k;
     dr_lead_kind(lv.lsnd ? lv.lsnd - 1 : lv.lpk);
+}
+static void live_arp_preset(const int8_t *a)    /* a Preset's arp (preset_arp; 0: not a Preset's, it stays) */
+{
+    int i;
+    if (!a)
+        return;
+    lv.adiv = (uint8_t)a[0];
+    lv.apat = (uint8_t)a[1];
+    lv.alen = (uint8_t)a[2];
+    for (i = 1; i < 9; i++)
+        dr_arp_set(i, i == 1 ? lv.adiv : i == 2 ? lv.apat : i == 3 ? lv.alen : a[i - 1]);
 }
 static int lv_step(int v, int32_t e, int d, int hi) /* v moved e detents of d, held in 0..hi */
 {
@@ -874,7 +887,8 @@ static int live_mode(void) { return lv.prog ? -1 : lv.mode; }
 static const char *const KP_CARD[KP_N][4] = {{"", "", "", ""}, {"Snap", "Height", "Spread", "Keys"},
                                              {"Tempo", "Division", "Pattern", "Length"},
                                              {"Sound", "Glide", "Vibrato", "Press"}, {"Drones", "Pad", "Lead", "Arp"}};
-static const char *const ARP_PAT_CARD[DR_ARP_NPAT] = {"Up", "Up", "Down", "Down", "Up-dn", "Up-dn", "Rand", "Rand"};
+static const char *const ARP_PAT_CARD[DR_ARP_NKIND] = {"Up", "Down", "Up-dn", "Rand", "Casc", "Top", "Low"};
+static const char *const ARP_OCT_CARD[DR_ARP_NOCT] = {"1 octave", "2 octaves", "2, lower"};
 static const char *lv_top_name(void)           /* the top note's place in the chord: "3rd on top" */
 {
     static const char *const ON[12] = {"root on top", "b9 on top", "9th on top", "b3 on top", "3rd on top",
@@ -935,8 +949,8 @@ static void lk_live_card(int i, int32_t x, int32_t cx, int on)
         break;
     case KP_ARP * 4 + 1: scopy(t, ARP_DIV_NAME[lv.adiv]); break;
     case KP_ARP * 4 + 2:
-        scopy(t, ARP_PAT_CARD[lv.apat]);
-        sub = lv.apat & 1u ? "2 octaves" : "1 octave";
+        scopy(t, ARP_PAT_CARD[lv.apat / DR_ARP_NOCT]);
+        sub = ARP_OCT_CARD[lv.apat % DR_ARP_NOCT];
         break;
     case KP_ARP * 4 + 3:
         itoa_u(lv.alen, t);

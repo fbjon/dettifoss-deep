@@ -166,6 +166,30 @@ int preset_pad(int bank, int n)
     n += bank == BANK_PRESETS2 ? NPLAY : 0;
     return BANK_IS_PRESETS(bank) && n >= 0 && n < NPRESETS ? PRESET_PAD[n] : -1;
 }
+/* the arp a Preset sets on its page (Division, Pattern, Length, as the knobs) and its sound (dr_arp_set 4-8: wave,
+ * brightness, register, triad, level); the knobs move it from there, the Tempo stays the player's. Each heard over
+ * the demo progression (Frej, 2026-11-29) */
+#define PA_DEF {1, 0, 40, -1, 0, 0, 0, 0}         /* eighths, up an octave, the pad's wave */
+static const int8_t PRESET_ARP[][8] = {
+    PA_DEF,
+    {3, 2, 40, -1, 0, 0, 0, 0},                 /* P2 WIDE: sixteenths, up two octaves, the first under */
+    PA_DEF, PA_DEF,
+    {3, 15, 40, -1, 0, 0, 0, 0},                /* P5 HAZE: sixteenths, the top note between the others */
+    PA_DEF,
+    {1, 7, 40, DR_SQUARE, 0, 0, 0, -2},         /* P7 CISTERN: a square, up and down two octaves */
+    {0, 10, 60, DR_TRI, -6, 0, 0, -3},          /* P8 DREAMHOUSE: quarters, random over two, soft, longer */
+    {3, 13, 40, -1, 0, 0, 1, 0},                /* P9 TAPE: sixteenths of a triad, down two and up one */
+    PA_DEF,
+    {1, 6, 40, DR_TRI, -12, 12, 0, 0},          /* P11 ASHRAM: up and down an octave higher, near a sine */
+    PA_DEF,
+    {1, 0, 15, DR_TRI, -6, 0, 0, 0},            /* P13 FALLING: a soft triangle, short */
+    PA_DEF, PA_DEF, PA_DEF};
+_Static_assert(sizeof PRESET_ARP / sizeof PRESET_ARP[0] == NPRESETS, "an arp for each Preset");
+const int8_t *preset_arp(int bank, int n)
+{
+    n += bank == BANK_PRESETS2 ? NPLAY : 0;
+    return BANK_IS_PRESETS(bank) && n >= 0 && n < NPRESETS ? PRESET_ARP[n] : 0;
+}
 const char *preset_name(int n)             /* a Preset's name */
 {
     return n >= 0 && n < NPRESETS ? PRESET_NAME[n] : 0;
@@ -1115,6 +1139,11 @@ int project_load(void)
     memset(proj.gkey_old, 0, sizeof proj.gkey_old);
     if (proj.pl.set == 1u) {                   /* saved before the lead's: those as at the start */
         player_lead_defaults();
+        proj.pl.set = 2u;
+    }
+    if (proj.pl.set == 2u) {                   /* saved before the arp's seven kinds: its pattern (kind, two
+                                                * octaves in one bit then) moved to its place */
+        proj.pl.apat = (uint8_t)(proj.pl.apat < 8u ? (proj.pl.apat >> 1) * DR_ARP_NOCT + (proj.pl.apat & 1u) : 0u);
         proj.pl.set = PLAYER_SET;
     }
     if (proj.pl.set != PLAYER_SET)             /* saved before the player's settings: as at the start */

@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the arp as three Presets set it, each over the progression's
+# steps (a tap's short rest in each change: the step that falls in it plays as the next chord comes): P2 WIDE
+# sixteenths over two octaves, the first under; P5 HAZE the top note between the others; P9 TAPE a triad, down two
+# and up one. Not a test of its own.
+notips
+tap PLAY
+wait 500
+turn PRESET 1
+wait 9000
+tap HOME
+wait 500
+tap ARP
+wav arp-wide.wav
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop
+turn PRESET 3
+wait 9000
+wav arp-haze.wav
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop
+turn PRESET 4
+wait 9000
+wav arp-tape.wav
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop
+shot arp-tape.png
