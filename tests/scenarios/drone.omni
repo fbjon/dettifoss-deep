@@ -685,8 +685,8 @@ tapkey w7
 release SAVE
 wait 300
 expect bscenes 255
-# P16 (Bare): one oscillator, drone II out on its own; SEL + PLAY brings it in, and out again (playing). P9-P16 are
-# the Presets' second bank (SEL + G5), keys 1-8
+# P16 (Bare): both drones; SEL + PLAY takes drone II out on its own, and in again (playing). P9-P16 are the Presets'
+# second bank (SEL + G5), keys 1-8
 tap PLAY
 wait 1600
 expect playing 1
@@ -694,6 +694,12 @@ press SEL
 tapkey w15
 release SEL
 tapkey w7
+wait 2500
+expect par72 0
+expect level1 >3
+press SEL
+tap PLAY
+release SEL
 wait 2500
 expect par72 1
 expect level1 <2
@@ -715,19 +721,19 @@ expect par72 1
 tap PLAY
 wait 1600
 expect playing 0
-tapkey w4
+tapkey w7
 wait 6000
-expect par0 5000
-expect par21 4700
+expect par0 3300
+expect par21 6669
 # pitch lock on: a scene leaves the pitches where they are
 tapkey w0
 wait 6000
 expect par0 5000
 tapkey b3
-tapkey w4
+tapkey w7
 wait 6000
+# (P8 Dreamhouse puts the drones on A1 and its 7th harmonic: locked, they stay on P1's D3 and A3)
 expect par0 5000
-# (P5 Abyss puts drone II on B2, 4700: locked, it stays on P1's A3)
 expect par21 5700
 tapkey b3
 # back to 1; bank 2's scene survives a reboot
@@ -747,6 +753,8 @@ release SEL
 expect bscenes 4
 # a black key during a scene change is the hand's: the scene leaves it alone (2026-10-25: the Sub key showed its next
 # step but held until the scene landed)
+# (drone I's sub on its third's subharmonic, as P10 Abyss has it)
+set 6 3
 set 71 45
 press SAVE
 tapkey w5
@@ -761,6 +769,11 @@ expect par6 4
 wait 12000
 expect par6 4
 set 71 24
+# (the delay, reverb and Wander's scale as P10 Abyss has them)
+set 94 1
+set 64 1
+set 63 40
+set 81 0
 # the types go round both ways: the delay's (SEL + KNOB 4 on Delay) from Wide (1) to Clean, Self, Clean, Wide; the
 # reverb's (KNOB 3 on Reverb) from the hall (1) to the room, Shimmer (the last, v0.3), the room, the hall
 tap FX
