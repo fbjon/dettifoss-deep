@@ -301,8 +301,8 @@ void dr_lead_set(int what, int v);            /* the lead's playing: 0 Glide (ms
 #define DR_ARP_BPM_MIN 40
 #define DR_ARP_BPM_MAX 220
 #define DR_ARP_NDIV 4                          /* steps a beat: 1/4, 1/8, 1/8T, 1/16 */
-#define DR_ARP_NKIND 7                         /* Up, Down, Up-down, Random, Cascade (down 2, up 1), Top pedal,
-                                                * Low pedal */
+#define DR_ARP_NKIND 9                         /* Up, Down, Up-down, Random, Cascade (down 2, up 1), Cascade up
+                                                * (up 2, down 1), Cascade up-down, Top pedal, Low pedal */
 #define DR_ARP_NOCT 3                          /* over one octave, two (up), two (the first under) */
 #define DR_ARP_NPAT (DR_ARP_NKIND * DR_ARP_NOCT)   /* a pattern: kind * DR_ARP_NOCT + octaves */
 void dr_arp(int on);

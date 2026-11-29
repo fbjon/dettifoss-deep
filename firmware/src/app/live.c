@@ -678,6 +678,7 @@ static const char *const ARP_DIV_NAME[DR_ARP_NDIV] = {"1/4", "1/8", "1/8T", "1/1
 static const char *const ARP_PAT_NAME[DR_ARP_NPAT] = {
     "UP", "UP 2 OCT", "UP 2 OCT LOW", "DOWN", "DOWN 2 OCT", "DOWN 2 OCT LOW", "UP-DOWN", "UP-DOWN 2 OCT",
     "UP-DOWN 2 LOW", "RANDOM", "RANDOM 2 OCT", "RANDOM 2 LOW", "CASCADE", "CASCADE 2 OCT", "CASCADE 2 LOW",
+    "CASCADE UP", "CASC. UP 2 OCT", "CASC. UP 2 LOW", "CASC. UP-DOWN", "CASC. U-D 2 OCT", "CASC. U-D 2 LOW",
     "TOP PEDAL", "TOP PEDAL 2 OCT", "TOP PEDAL 2 LOW", "LOW PEDAL", "LOW PEDAL 2 OCT", "LOW PEDAL 2 LOW"};
 static void live_arp(void)                     /* ARP tapped on the page: the arp on / off */
 {
@@ -887,7 +888,8 @@ static int live_mode(void) { return lv.prog ? -1 : lv.mode; }
 static const char *const KP_CARD[KP_N][4] = {{"", "", "", ""}, {"Snap", "Height", "Spread", "Keys"},
                                              {"Tempo", "Division", "Pattern", "Length"},
                                              {"Sound", "Glide", "Vibrato", "Press"}, {"Drones", "Pad", "Lead", "Arp"}};
-static const char *const ARP_PAT_CARD[DR_ARP_NKIND] = {"Up", "Down", "Up-dn", "Rand", "Casc", "Top", "Low"};
+static const char *const ARP_PAT_CARD[DR_ARP_NKIND] = {"Up", "Down", "Up-dn", "Rand", "Casc",
+                                                         "Casc up", "Casc u-d", "Top", "Low"};
 static const char *const ARP_OCT_CARD[DR_ARP_NOCT] = {"1 octave", "2 octaves", "2, lower"};
 static const char *lv_top_name(void)           /* the top note's place in the chord: "3rd on top" */
 {

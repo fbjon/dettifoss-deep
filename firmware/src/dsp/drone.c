@@ -1069,6 +1069,7 @@ static float ld_glk = 1.0f / 0.07f, ld_vibk = 1.0f, ld_presk = 1.0f;   /* the pl
  * pad's filter and chorus; set here (drain, arp_follow) before the hand-over, rendered by the core that renders the
  * pad path */
 #define AR_N 4
+#define AR_LMAX 8                                /* the most tones in a run: four, over two octaves */
 #define AR_LVL 0.5f                              /* a note at its peak; less as the tails overlap (arp_follow) */
 static const uint8_t AR_DIV[DR_ARP_NDIV] = {1, 2, 3, 4};   /* steps a beat: 1/4, 1/8, 1/8T, 1/16 */
 static const uint8_t AR_WAVE[3] = {DR_SAW, DR_SAW, DR_TRI};   /* the pad's kind's, unless a Preset says (ar.wv) */
@@ -3514,10 +3515,10 @@ static int arp_from(int L, int up)
     return -1;
 }
 
-/* the arp's next note (the pattern: up, down, up and down, random, down two and up one, the top or the lowest tone
- * between the others; over one octave or two). Up, down and up and down go on from the last note played, whatever
- * the chord now: the next tone up (or down) from it, turning at the ends as the pattern does, so a new chord
- * continues the line rather than starting over */
+/* the arp's next note (the pattern: up, down, up and down, random, a cascade down, up or both, the top or the
+ * lowest tone between the others; over one octave or two). Up, down and up and down go on from the last note
+ * played, whatever the chord now: the next tone up (or down) from it, turning at the ends as the pattern does, so a
+ * new chord continues the line rather than starting over */
 static float arp_note(void)
 {
     const int nn = ar.nn, L = nn * (ar.pat % DR_ARP_NOCT ? 2 : 1), kind = ar.pat / DR_ARP_NOCT;
@@ -3548,16 +3549,40 @@ static float arp_note(void)
     } else if (kind == 2 && L > 1) {             /* up and down: the ends once */
         const int per = 2 * L - 2, k = (int)(ar.step % (uint32_t)per);
         i = k < L ? k : per - k;
-    } else if (kind == 4 && L > 2) {             /* down two, up one: from the top, a step lower each three */
-        const int k = (int)(ar.step % (uint32_t)(3 * (L - 2)));
-        i = L - 1 - k / 3 - k % 3;               /* (4 3 2, 3 2 1, 2 1 0 on five tones) */
-    } else if (kind >= 5 && L > 1) {             /* a pedal: the top (the lowest) every other step, the others
+    } else if (kind >= 4 && kind <= 6 && L > 2) {   /* a cascade: three steps one way, then the next three from a
+                                                  * step further (down: 4 3 2, 3 2 1, 2 1 0 on five tones; up: 0 1 2,
+                                                  * 1 2 3 ...); up and down: up, then down, a tone where they meet
+                                                  * once */
+        int8_t q[6 * AR_LMAX];
+        int m = 0, g;
+        if (kind != 4)
+            for (g = 0; g <= L - 3; g++) {
+                q[m++] = (int8_t)g;
+                q[m++] = (int8_t)(g + 1);
+                q[m++] = (int8_t)(g + 2);
+            }
+        if (kind != 5)
+            for (g = 0; g <= L - 3; g++) {
+                q[m++] = (int8_t)(L - 1 - g);
+                q[m++] = (int8_t)(L - 2 - g);
+                q[m++] = (int8_t)(L - 3 - g);
+            }
+        g = (int)(ar.step % (uint32_t)m);
+        if (kind == 6) {                         /* (the same tone twice where up meets down: once) */
+            int n = 0, k;
+            for (k = 0; k < m; k++)
+                if (q[k] != q[(k + m - 1) % m])
+                    q[n++] = q[k];
+            g = (int)(ar.step % (uint32_t)n);
+        }
+        i = q[g];
+    } else if (kind >= 7 && L > 1) {             /* a pedal: the top (the lowest) every other step, the others
                                                   * going up between */
         const int k = (int)(ar.step % (uint32_t)(2 * (L - 1))), o = k >> 1;
-        i = kind == 5 ? (k & 1 ? L - 1 : o) : (k & 1 ? 1 + o : 0);
+        i = kind == 7 ? (k & 1 ? L - 1 : o) : (k & 1 ? 1 + o : 0);
     } else {
         i = (int)(ar.step % (uint32_t)L);
-        i = kind == 1 || kind == 4 ? L - 1 - i : i;
+        i = kind == 1 || kind == 4 ? L - 1 - i : i;   /* (a cascade on two tones: up or down) */
     }
     ar.next = (uint8_t)i;
     ar.step++;
