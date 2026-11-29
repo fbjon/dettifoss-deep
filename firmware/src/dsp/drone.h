@@ -301,8 +301,28 @@ void dr_lead_set(int what, int v);            /* the lead's playing: 0 Glide (ms
 #define DR_ARP_BPM_MIN 40
 #define DR_ARP_BPM_MAX 220
 #define DR_ARP_NDIV 4                          /* steps a beat: 1/4, 1/8, 1/8T, 1/16 */
-#define DR_ARP_NKIND 9                         /* Up, Down, Up-down, Random, Cascade (down 2, up 1), Cascade up
-                                                * (up 2, down 1), Cascade up-down, Top pedal, Low pedal */
+enum {                                         /* the arp's patterns (drone.c, arp_note), on tones 1 2 3 4: */
+    DR_ARP_UP,                                 /* 1 2 3 4 */
+    DR_ARP_DOWN,                               /* 4 3 2 1 */
+    DR_ARP_UPDOWN,                             /* 1 2 3 4 3 2: the ends once */
+    DR_ARP_UPDOWN2,                            /* 1 2 3 4 4 3 2 1: the ends twice */
+    DR_ARP_RANDOM,                             /* not the same twice */
+    DR_ARP_WALK,                               /* a tone up or down at random */
+    DR_ARP_THIRDS_UP,                          /* 1 3 2 4 (on six: 1 3 2 4 3 5 4 6) */
+    DR_ARP_THIRDS_DOWN,                        /* 4 2 3 1 */
+    DR_ARP_THIRDS_UD,                          /* thirds up, then down */
+    DR_ARP_THIRDS_DU,                          /* thirds down, then up */
+    DR_ARP_CASC,                               /* 4 3 2, 3 2 1: three down, then three from a tone lower */
+    DR_ARP_CASC_UP,                            /* 1 2 3, 2 3 4 */
+    DR_ARP_CASC_UD,                            /* the cascade up, then down */
+    DR_ARP_ALBERTI,                            /* 1 3 2 3, 2 4 3 4: low, high, middle, high, moving up */
+    DR_ARP_CONVERGE,                           /* 1 4 2 3: from the outside in */
+    DR_ARP_DIVERGE,                            /* 2 3 1 4: from the inside out */
+    DR_ARP_TOP,                                /* 1 4 2 4 3 4: the top between the others */
+    DR_ARP_LOW,                                /* 1 2 1 3 1 4: the lowest between the others */
+    DR_ARP_CHORD,                              /* every tone at once, a stab a step */
+    DR_ARP_NKIND
+};
 #define DR_ARP_NOCT 3                          /* over one octave, two (up), two (the first under) */
 #define DR_ARP_NPAT (DR_ARP_NKIND * DR_ARP_NOCT)   /* a pattern: kind * DR_ARP_NOCT + octaves */
 void dr_arp(int on);

@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the arp's patterns past the first ones, on P1 over the
+# progression's steps, two steps each: Walk, Thirds up-down, Alberti, Converge, Diverge, Chord (every tone at once).
+# Not a test of its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+wait 500
+tap ARP
+wait 300
+press ARP
+turn K3 15
+wait 300
+release ARP
+wav arp-walk.wav
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop
+press ARP
+turn K3 9
+wait 300
+release ARP
+wav arp-thirds.wav
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop
+press ARP
+turn K3 15
+wait 300
+release ARP
+wav arp-alberti.wav
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop
+press ARP
+turn K3 3
+wait 300
+release ARP
+wav arp-converge.wav
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop
+press ARP
+turn K3 3
+wait 300
+release ARP
+wav arp-diverge.wav
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop
+press ARP
+turn K3 9
+wait 300
+shot arp-pattern-chord.png
+release ARP
+wav arp-chord.wav
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop

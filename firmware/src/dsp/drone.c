@@ -3515,19 +3515,83 @@ static int arp_from(int L, int up)
     return -1;
 }
 
-/* the arp's next note (the pattern: up, down, up and down, random, a cascade down, up or both, the top or the
- * lowest tone between the others; over one octave or two). Up, down and up and down go on from the last note
- * played, whatever the chord now: the next tone up (or down) from it, turning at the ends as the pattern does, so a
- * new chord continues the line rather than starting over */
+/* a pattern's run as a list of tones (0 .. L - 1, ascending) into q, for the patterns that are a fixed order; its
+ * length. Up and down halves are joined where they meet: a tone the same twice in a row there plays once */
+static int arp_seq(int kind, int L, int8_t *q)
+{
+    int m = 0, g, k, n;
+    switch (kind) {
+    case DR_ARP_UPDOWN2:
+        for (g = 0; g < 2 * L; g++)
+            q[m++] = (int8_t)(g < L ? g : 2 * L - 1 - g);
+        return m;
+    case DR_ARP_THIRDS_UP: case DR_ARP_THIRDS_DOWN: case DR_ARP_THIRDS_UD: case DR_ARP_THIRDS_DU: {
+        const int e = L > 3 ? L - 3 : L - 2;   /* (pairs a third apart; on three tones 1 3, 2 3) */
+        int h;
+        for (h = 0; h < 2; h++) {
+            const int dn = kind == DR_ARP_THIRDS_DOWN || (kind == DR_ARP_THIRDS_UD && h) ||
+                           (kind == DR_ARP_THIRDS_DU && !h);
+            if (h && (kind == DR_ARP_THIRDS_UP || kind == DR_ARP_THIRDS_DOWN))
+                break;
+            for (g = 0; g <= e; g++) {
+                const int lo = g, hi = g + 2 < L ? g + 2 : L - 1;
+                q[m++] = (int8_t)(dn ? L - 1 - lo : lo);
+                q[m++] = (int8_t)(dn ? L - 1 - hi : hi);
+            }
+        }
+        break;
+    }
+    case DR_ARP_CASC: case DR_ARP_CASC_UP: case DR_ARP_CASC_UD:
+        if (kind != DR_ARP_CASC)
+            for (g = 0; g <= L - 3; g++)
+                for (k = 0; k < 3; k++)
+                    q[m++] = (int8_t)(g + k);
+        if (kind != DR_ARP_CASC_UP)
+            for (g = 0; g <= L - 3; g++)
+                for (k = 0; k < 3; k++)
+                    q[m++] = (int8_t)(L - 1 - g - k);
+        break;
+    case DR_ARP_ALBERTI:
+        for (g = 0; g <= L - 3; g++) {
+            q[m++] = (int8_t)g;
+            q[m++] = (int8_t)(g + 2);
+            q[m++] = (int8_t)(g + 1);
+            q[m++] = (int8_t)(g + 2);
+        }
+        return m;
+    case DR_ARP_CONVERGE:
+        for (g = 0; m < L; g++) {
+            q[m++] = (int8_t)g;
+            if (m < L)
+                q[m++] = (int8_t)(L - 1 - g);
+        }
+        return m;
+    default:                                     /* DR_ARP_DIVERGE: the middle out */
+        for (g = (L - 1) / 2; g >= 0; g--) {
+            q[m++] = (int8_t)g;
+            if (L - 1 - g != g)
+                q[m++] = (int8_t)(L - 1 - g);
+        }
+        return m;
+    }
+    for (k = n = 0; k < m; k++)                  /* (where the halves meet, and the run round to its start) */
+        if (k == 0 || q[k] != q[n - 1])
+            q[n++] = q[k];
+    return n > 1 && q[n - 1] == q[0] ? n - 1 : n;
+}
+
+/* the arp's next note (the patterns: drone.h's DR_ARP_UP ..; over one octave or two). Up, down and up and down go on
+ * from the last note played, whatever the chord now: the next tone up (or down) from it, turning at the ends as the
+ * pattern does, so a new chord continues the line rather than starting over */
 static float arp_note(void)
 {
     const int nn = ar.nn, L = nn * (ar.pat % DR_ARP_NOCT ? 2 : 1), kind = ar.pat / DR_ARP_NOCT;
     int i;
-    if (ar.hl && kind < 3 && L > 1) {           /* where the line goes on: the step that plays it */
-        if (kind == 0) {
+    if (ar.hl && kind <= DR_ARP_UPDOWN && L > 1) {   /* where the line goes on: the step that plays it */
+        if (kind == DR_ARP_UP) {
             i = arp_from(L, 1);
             ar.step = (uint32_t)(i < 0 ? 0 : i);
-        } else if (kind == 1) {
+        } else if (kind == DR_ARP_DOWN) {
             i = arp_from(L, 0);
             ar.step = (uint32_t)(L - 1 - (i < 0 ? L - 1 : i));
         } else {
@@ -3542,53 +3606,65 @@ static float arp_note(void)
             ar.step = (uint32_t)(u ? i : (per - i) % per);
         }
     }
-    if (kind == 3) {                             /* random: not the same twice */
+    if (L < 2)
+        i = 0;
+    else if (kind == DR_ARP_RANDOM || kind == DR_ARP_WALK) {
         ar.rnd = ar.rnd * 1664525u + 1013904223u;
-        i = (int)((ar.rnd >> 16) % (uint32_t)(L > 1 ? L - 1 : 1));
-        i = L > 1 && i >= (int)ar.next ? i + 1 : i;
-    } else if (kind == 2 && L > 1) {             /* up and down: the ends once */
+        if (kind == DR_ARP_RANDOM) {             /* not the same twice */
+            i = (int)((ar.rnd >> 16) % (uint32_t)(L - 1));
+            i = i >= (int)ar.next ? i + 1 : i;
+        } else {                                 /* a tone up or down, back at the ends */
+            const int p = ar.next < L ? (int)ar.next : L - 1;
+            i = p == 0 ? 1 : p == L - 1 ? L - 2 : p + ((ar.rnd >> 16) & 1u ? 1 : -1);
+        }
+    } else if (kind == DR_ARP_UPDOWN) {          /* up and down: the ends once */
         const int per = 2 * L - 2, k = (int)(ar.step % (uint32_t)per);
         i = k < L ? k : per - k;
-    } else if (kind >= 4 && kind <= 6 && L > 2) {   /* a cascade: three steps one way, then the next three from a
-                                                  * step further (down: 4 3 2, 3 2 1, 2 1 0 on five tones; up: 0 1 2,
-                                                  * 1 2 3 ...); up and down: up, then down, a tone where they meet
-                                                  * once */
-        int8_t q[6 * AR_LMAX];
-        int m = 0, g;
-        if (kind != 4)
-            for (g = 0; g <= L - 3; g++) {
-                q[m++] = (int8_t)g;
-                q[m++] = (int8_t)(g + 1);
-                q[m++] = (int8_t)(g + 2);
-            }
-        if (kind != 5)
-            for (g = 0; g <= L - 3; g++) {
-                q[m++] = (int8_t)(L - 1 - g);
-                q[m++] = (int8_t)(L - 2 - g);
-                q[m++] = (int8_t)(L - 3 - g);
-            }
-        g = (int)(ar.step % (uint32_t)m);
-        if (kind == 6) {                         /* (the same tone twice where up meets down: once) */
-            int n = 0, k;
-            for (k = 0; k < m; k++)
-                if (q[k] != q[(k + m - 1) % m])
-                    q[n++] = q[k];
-            g = (int)(ar.step % (uint32_t)n);
-        }
-        i = q[g];
-    } else if (kind >= 7 && L > 1) {             /* a pedal: the top (the lowest) every other step, the others
-                                                  * going up between */
+    } else if (kind == DR_ARP_TOP || kind == DR_ARP_LOW) {   /* a pedal: the top (the lowest) every other step, the
+                                                  * others going up between */
         const int k = (int)(ar.step % (uint32_t)(2 * (L - 1))), o = k >> 1;
-        i = kind == 7 ? (k & 1 ? L - 1 : o) : (k & 1 ? 1 + o : 0);
-    } else {
+        i = kind == DR_ARP_TOP ? (k & 1 ? L - 1 : o) : (k & 1 ? 1 + o : 0);
+    } else if (kind >= DR_ARP_UPDOWN2 && kind <= DR_ARP_DIVERGE && L > 2) {
+        int8_t q[6 * AR_LMAX];
+        const int m = arp_seq(kind, L, q);
+        i = q[ar.step % (uint32_t)m];
+    } else {                                     /* up, down (and the fixed orders on two tones: up, the downward
+                                                  * ones down) */
+        const int dn = kind == DR_ARP_DOWN || kind == DR_ARP_THIRDS_DOWN || kind == DR_ARP_CASC;
         i = (int)(ar.step % (uint32_t)L);
-        i = kind == 1 || kind == 4 ? L - 1 - i : i;   /* (a cascade on two tones: up or down) */
+        i = dn ? L - 1 - i : i;
     }
     ar.next = (uint8_t)i;
     ar.step++;
     ar.last = arp_val(i);
     ar.hl = 1;
     return ar.last;
+}
+/* a voice plays note at pan (-1 .. 1), at gain g */
+static void arp_voice(arv_t *v, float note, float pan, float g)
+{
+    v->note = note;
+    v->inc = note_inc(note);
+    v->kg = g * fm_exp2f(-0.5f * fm_maxf(note - 72.0f, 0.0f) * (1.0f / 12.0f));   /* -3 dB an octave over C5 */
+    v->env = 1.0f;
+    v->gl = 0.70710678f * (1.0f - pan);
+    v->gr = 0.70710678f * (1.0f + pan);
+}
+/* the chord pattern's step: every tone at once (over two octaves, the lower and the upper in turn), spread across the
+ * stereo field, each softer as there are more (the sum as loud as a note) */
+static void arp_chord(void)
+{
+    static const float G[4] = {1.0f, 0.70710678f, 0.57735027f, 0.5f};
+    const int nn = ar.nn, o = ar.pat % DR_ARP_NOCT ? (int)(ar.step & 1u) : 0;
+    int t;
+    for (t = 0; t < nn && t < AR_N; t++) {
+        const float pan = nn > 1 ? -0.5f + (float)t * (1.0f / (float)(nn - 1)) : 0.0f;
+        arp_voice(&ar.v[t], arp_val(o * nn + t), pan, G[nn - 1]);
+    }
+    ar.next = (uint8_t)(o * nn + nn - 1);
+    ar.step++;
+    ar.last = arp_val(ar.next);
+    ar.hl = 1;
 }
 static __attribute__((noinline)) void arp_run(uint32_t n)
 {
@@ -3605,15 +3681,11 @@ static __attribute__((noinline)) void arp_run(uint32_t n)
         if (st || (ar.pend && ar.play)) {        /* (a step in a rest between two chords, a tap's: played as the next
                                                   * chord comes, not left out; gone at the next step) */
             ar.pend = (uint8_t)(!ar.play && ar.rest && !ar.pend);
-            if (ar.play && ar.nn) {
+            if (ar.play && ar.nn && ar.pat / DR_ARP_NOCT == DR_ARP_CHORD)
+                arp_chord();
+            else if (ar.play && ar.nn) {
                 arv_t *v = &ar.v[ar.step % AR_N];
-                const float pan = ar.step & 1u ? 0.35f : -0.35f;
-                v->note = arp_note();
-                v->inc = note_inc(v->note);
-                v->kg = fm_exp2f(-0.5f * fm_maxf(v->note - 72.0f, 0.0f) * (1.0f / 12.0f));   /* -3 dB an octave over C5 */
-                v->env = 1.0f;
-                v->gl = 0.70710678f * (1.0f - pan);
-                v->gr = 0.70710678f * (1.0f + pan);
+                arp_voice(v, arp_note(), ar.step & 1u ? 0.35f : -0.35f, 1.0f);
             }
         }
         live = 0;

@@ -93,7 +93,7 @@ typedef struct {
     } pl;
 } project_t;
 #define PLAYER_SET 3u                    /* (1: saved before the lead's, which start as the defaults; 2: before the
-                                          * arp's nine pattern kinds) */
+                                          * arp's nineteen pattern kinds) */
 _Static_assert(sizeof(project_t) <= PLAT_STORE_MAX, "the project must fit one flash object");
 
 typedef struct {                         /* banks B and C, and the Presets saved over (before 2026-10-19): an object each */
