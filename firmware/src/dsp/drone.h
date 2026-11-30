@@ -301,9 +301,36 @@ void dr_lead_set(int what, int v);            /* the lead's playing: 0 Glide (ms
 #define DR_ARP_BPM_MIN 40
 #define DR_ARP_BPM_MAX 220
 #define DR_ARP_NDIV 4                          /* steps a beat: 1/4, 1/8, 1/8T, 1/16 */
-#define DR_ARP_NPAT 8                          /* Up, Up 2 oct, Down, Down 2, Up-down, Up-down 2, Random, Random 2 */
+enum {                                         /* the arp's patterns (drone.c, arp_note), on tones 1 2 3 4: */
+    DR_ARP_UP,                                 /* 1 2 3 4 */
+    DR_ARP_DOWN,                               /* 4 3 2 1 */
+    DR_ARP_UPDOWN,                             /* 1 2 3 4 3 2: the ends once */
+    DR_ARP_UPDOWN2,                            /* 1 2 3 4 4 3 2 1: the ends twice */
+    DR_ARP_RANDOM,                             /* not the same twice */
+    DR_ARP_WALK,                               /* a tone up or down at random */
+    DR_ARP_THIRDS_UP,                          /* 1 3 2 4 (on six: 1 3 2 4 3 5 4 6) */
+    DR_ARP_THIRDS_DOWN,                        /* 4 2 3 1 */
+    DR_ARP_THIRDS_UD,                          /* thirds up, then down */
+    DR_ARP_THIRDS_DU,                          /* thirds down, then up */
+    DR_ARP_CASC,                               /* 4 3 2, 3 2 1: three down, then three from a tone lower */
+    DR_ARP_CASC_UP,                            /* 1 2 3, 2 3 4 */
+    DR_ARP_CASC_UD,                            /* the cascade up, then down */
+    DR_ARP_ALBERTI,                            /* 1 3 2 3, 2 4 3 4: low, high, middle, high, moving up */
+    DR_ARP_CONVERGE,                           /* 1 4 2 3: from the outside in */
+    DR_ARP_DIVERGE,                            /* 2 3 1 4: from the inside out */
+    DR_ARP_TOP,                                /* 1 4 2 4 3 4: the top between the others */
+    DR_ARP_LOW,                                /* 1 2 1 3 1 4: the lowest between the others */
+    DR_ARP_CHORD,                              /* every tone at once, a stab a step */
+    DR_ARP_NKIND
+};
+#define DR_ARP_NOCT 3                          /* over one octave, two (up), two (the first under) */
+#define DR_ARP_NPAT (DR_ARP_NKIND * DR_ARP_NOCT)   /* a pattern: kind * DR_ARP_NOCT + octaves */
 void dr_arp(int on);
-void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock wins), 1 division, 2 pattern, 3 length */
+void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock wins), 1 division, 2 pattern, 3 length;
+                                                * a Preset's sound: 4 wave (DR_SINE .. DR_SQUARE, -1 the pad's kind's),
+                                                * 5 brightness (semitones on its filter, -36 .. 12), 6 register
+                                                * (semitones, -12 .. 24), 7 triad (1: the chord's fourth tone left out),
+                                                * 8 level (dB, -24 .. 6) */
 #define DR_SNAP_LEGATO 34                      /* Snap's three parts: 0 .. 33 a wash, 34 .. 66 legato, 67 .. 100 a pad's */
 #define DR_SNAP_PAD 67                         /* attack (drone.c, snap_ms) */
 

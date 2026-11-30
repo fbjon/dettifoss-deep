@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# the same-samples check (tools/same_samples.py): the lead's three sounds, a Preset's each (P1 Swell, P2 Glass, P3
+# the same-samples check (tools/same_samples.py): the lead's three sounds, a Preset's each (P1 Swell, P5 Glass, P3
 # Reed), on the progression page over a chord at Snap 80: a short phrase, then a long note pressed harder and back
 # (brighter, more vibrato). Not a test of its own.
 notips
@@ -33,7 +33,7 @@ wait 600
 key 14 up
 wait 1500
 wavstop
-turn PRESET 1
+turn PRESET 4
 wait 9000
 wav lead-glass.wav
 tapkey 9
@@ -56,7 +56,7 @@ wait 600
 key 14 up
 wait 1500
 wavstop
-turn PRESET 1
+turn PRESET -2
 wait 9000
 wav lead-reed.wav
 tapkey 9

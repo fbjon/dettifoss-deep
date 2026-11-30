@@ -112,7 +112,7 @@ int main(void)
     check("a scene into C3", scene_put(2, 2) == 0 && scene_get(2, 2) && project_save() == 0 && store_n[OBJ_BANKC]);
     check("no Preset can be saved over (P3, P16)", scene_put(BANK_PRESETS, 2) != 0 &&
                                                        scene_put(BANK_PRESETS2, PRESET_LOCKED - NPLAY) != 0 &&
-                                                       scene_get(BANK_PRESETS2, PRESET_LOCKED - NPLAY)[P_II_OUT] == 1);
+                                                       scene_get(BANK_PRESETS2, PRESET_LOCKED - NPLAY)[DR_GP(0, GP_WAVE)] == 50);
     proj.bank = 2;
     project_save();
     {   /* a P3 saved over before 2026-10-19 (OBJ_BANKP): moved to C's first empty slot (C1: C3 stored over), P3 the
@@ -779,7 +779,7 @@ int main(void)
                   !scene_has(BANK_PRESETS2, 8) &&
                   memcmp(scene_get(BANK_PRESETS2, 0), preset_get(8), sizeof(int16_t) * DR_NPARAMS) == 0 &&
                   memcmp(scene_get(BANK_PRESETS2, 7), preset_get(15), sizeof(int16_t) * DR_NPARAMS) == 0 &&
-                  scene_get(BANK_PRESETS2, 7)[P_II_OUT] == 1);
+                  scene_get(BANK_PRESETS2, 7)[DR_GP(0, GP_WAVE)] == 50);
         check("... fixed, as the first: none saved over", scene_put(BANK_PRESETS2, 0) != 0 && scene_put(BANK_PRESETS, 0) != 0);
         check("D, E, F start empty", !scene_has(BANK_D, 0) && !scene_has(BANK_D + 1, 0) && !scene_has(BANK_D + 2, 7));
         proj.par[DR_GP(0, GP_PITCH)] = 4100;
