@@ -35,7 +35,11 @@
  * the loop, so what's in it stays). Out: four lines a side with alternating signs. FOUR TYPES set the size,
  * pre-delay, swing, low cut and width: Room, Hall, Cathedral, Chorus hall (a wide swing). A new type moves its
  * lines (and the pre-delay) to their new lengths at once, each read at both for 200 ms and crossfaded: no fade, no
- * clearing, no pitch bend (v0.3; they glided, and the tail bent by up to 7 semitones, going round as it did). Stopped, an Inf tail fades over about twice the Fade time. */
+ * clearing, no pitch bend (v0.3; they glided, and the tail bent by up to 7 semitones, going round as it did). Stopped, an Inf tail fades over about twice the Fade time.
+ * STEREO IN: the send's side (L - R) goes through its own pre-delay beside the mid. Each side (mid plus
+ * or less side) also goes straight into two of the four lines that come out on it, with their output signs, part way
+ * along each line (RV_FEED_AT), so a voice panned left leans left in the first ~0.1 s of its tail (3 .. 7 dB toward
+ * it, the Room least, the Cathedral most); the lines' mixing spreads it to both sides after that. */
 
 #ifdef OM_HOST
 #define DR_POOL
@@ -261,11 +265,12 @@ typedef struct {
     float gain;                               /* the wet's level: the types as loud as each other (measured) */
 } rv_type_t;
 static const rv_type_t RV_TYPE[RV_NTYPES] = {
-    {0.35f, 4.0f, 2.0f, 120.0f, 0.8f, 0.80f},    /* ROOM: small, close */
-    {0.75f, 18.0f, 5.0f, 90.0f, 0.9f, 0.93f},    /* HALL */
-    {1.00f, 42.0f, 7.0f, 60.0f, 0.85f, 1.00f},   /* CATHEDRAL: the largest, the furthest */
-    {0.85f, 24.0f, 18.0f, 90.0f, 1.0f, 1.45f},   /* CHORUS HALL: a hall whose lines swing wide (they cancel a little) */
-    {0.75f, 18.0f, 5.0f, 90.0f, 0.9f, 0.93f},    /* SHIMMER: the Hall, its input an octave up (sh_tick), so a switch
+    {0.35f, 4.0f, 2.0f, 120.0f, 0.8f, 0.857f},   /* ROOM: small, close (the levels: as before the stereo feed, on a
+                                                 * held chord) */
+    {0.75f, 18.0f, 5.0f, 90.0f, 0.9f, 0.750f},   /* HALL */
+    {1.00f, 42.0f, 7.0f, 60.0f, 0.85f, 1.017f},  /* CATHEDRAL: the largest, the furthest */
+    {0.85f, 24.0f, 18.0f, 90.0f, 1.0f, 0.951f},  /* CHORUS HALL: a hall whose lines swing wide (they cancel a little) */
+    {0.75f, 18.0f, 5.0f, 90.0f, 0.9f, 0.768f},   /* SHIMMER: the Hall, its input an octave up (sh_tick), so a switch
                                                  * between them changes only the halo */
 };
 #define RV_FS (DR_SR * 0.5f)
@@ -277,8 +282,12 @@ static const uint16_t RV_LEN[8] = {1259, 1433, 1607, 1801, 2003, 2221, 2477, 276
                                              * Cathedral, v0.3) */
 #define RV_CAP (1259u + 1433u + 1607u + 1801u + 2003u + 2221u + 2477u + 2767u + 8u * RV_GUARD)
 static float rv_mem[RV_CAP] DR_POOL;
-#define RV_PRE_N 2048u                   /* the pre-delay: 92 ms at 22.05 kHz */
-static float rv_pre[RV_PRE_N] DR_POOL;
+#define RV_PRE_N 1024u                   /* the pre-delay: 46 ms at 22.05 kHz (Cathedral's 42), the mid's and, after
+                                          * it, the side's */
+static float rv_pre[2u * RV_PRE_N] DR_POOL;
+#define RV_FEED 1.4f                     /* the stereo feed into the lines, against the mid through the diffusers */
+#define RV_MIDK 0.5f                     /* ... which goes in at half, so the two together are about as loud as the
+                                          * mid alone was (the rest: the types' gains) */
 static const uint16_t RV_AP[4] = {113, 173, 263, 397};   /* the diffusers: 5.1 .. 18 ms */
 #define RV_AP_CAP (113u + 173u + 263u + 397u)
 static float rv_apm[RV_AP_CAP] DR_POOL;
@@ -293,9 +302,11 @@ static struct {
                                           * the swing, worked out once a block), the pre-delay's step */
     float lp[8], g[8], dk, ig;           /* the damping's states, the lines' gains, damp's k, the input gain */
     float h0, h1, lk;                    /* the low cut (two poles) and its k */
+    uint32_t fw[4];                      /* the stereo feed: where it goes in (set a block from the line's length
+                                          * without its swing, then stepped with the write: one slot a tick) */
     float pre, mod, width, gain;         /* the pre-delay now (samples), the swing, the width, the level: gliding */
     float mph[4];                        /* the four swings' phases */
-    hb_t dn, up[2];
+    hb_t dn, dns, up[2];
     float hold[2];                       /* an odd block's last sample: the wet of the one before */
     int ready;
 } rv;
@@ -391,7 +402,7 @@ static void rv_clear(void)
         rv_mem[i] = 0.0f;
     for (i = 0; i < RV_AP_CAP; i++)
         rv_apm[i] = 0.0f;
-    for (i = 0; i < RV_PRE_N; i++)
+    for (i = 0; i < 2u * RV_PRE_N; i++)
         rv_pre[i] = 0.0f;
     {
         const rv_type_t *t = &RV_TYPE[(unsigned)par[P_REV_TYPE] < RV_NTYPES ? par[P_REV_TYPE] : RV_CATHEDRAL];
@@ -417,12 +428,18 @@ static void rv_clear(void)
     rv.dk = 1.0f;
     {
         static const hb_t z;
-        rv.dn = rv.up[0] = rv.up[1] = z;
+        rv.dn = rv.dns = rv.up[0] = rv.up[1] = z;
     }
     rv.hold[0] = rv.hold[1] = 0.0f;
     rv_coefs(1.0f);
     rv.ready = 1;
 }
+
+/* where the stereo feed goes into each line, a part of its length: its first time out at 20 and 55 ms on the left, 22
+ * and 58 on the right (the Hall), spread so it fills in while the network builds (all near the start, it came out as
+ * a burst, a gap and then the network's own build: a slapback) */
+static const uint8_t RV_FEED_L[4] = {0, 5, 2, 7};   /* the lines it goes into: left +, left -, right +, right - */
+static const float RV_FEED_AT[4] = {0.47f, 0.73f, 0.40f, 0.62f};
 
 /* this block's ramps, nt ticks: a new type's lengths (the lines', the pre-delay's) at once, crossfaded from the old
  * over 200 ms (a turn through several: one after the other); the odd four swing (their slow sines worked out at the
@@ -453,6 +470,10 @@ static void rv_block(uint32_t nt, float dt)
         rv.d[i] = fm_clampf(rv.d[i], lo, hi);
         rv.dd[i] = (e - rv.d[i]) * inv;
     }
+    for (i = 0; i < 4u; i++) {
+        const uint32_t q = RV_FEED_L[i], fo = (uint32_t)((1.0f - RV_FEED_AT[i]) * rv.cur[q]);
+        rv.fw[i] = rv.pos[q] >= fo ? rv.pos[q] - fo : rv.pos[q] + rv.cap[q] - fo;
+    }
     rv.pdd = 0.0f;
 }
 
@@ -466,40 +487,51 @@ static inline float rv_sat(float v)
     return v < 0.0f ? -a : a;
 }
 
-/* one sample of the network at 22.05 kHz: x in, the wet out in *ol, *or_ */
-static inline void rv_tick(float x, float *ol, float *or_)
+/* a read of the pre-delay at p (fractional, wrapped once), the mid's into *x, the side's into *s */
+static inline void rv_pre_at(float p, float *x, float *s)
 {
-    float r[8], v[8];
+    uint32_t k, k1;
+    float f;
+    if (p < 0.0f)
+        p += (float)RV_PRE_N;
+    else if (p >= (float)RV_PRE_N)
+        p -= (float)RV_PRE_N;
+    k = (uint32_t)p;
+    f = p - (float)k;
+    k &= RV_PRE_N - 1u;
+    k1 = (k + 1u) & (RV_PRE_N - 1u);
+    *x = rv_pre[k] + (rv_pre[k1] - rv_pre[k]) * f;
+    *s = rv_pre[RV_PRE_N + k] + (rv_pre[RV_PRE_N + k1] - rv_pre[RV_PRE_N + k]) * f;
+}
+
+/* one sample of the network at 22.05 kHz: x (the mid) and s (the side) in, the wet out in *ol, *or_ */
+static inline void rv_tick(float x, float s, float *ol, float *or_)
+{
+    float r[8], v[8], fl, fr;
     uint32_t i;
-    /* the low cut, two poles, then the pre-delay (a new type's: crossfaded from the old) */
+    /* the low cut, two poles, then the pre-delay (a new type's: crossfaded from the old); the side has no low cut (the
+     * bass is in the middle) */
     rv.h0 += (x - rv.h0) * rv.lk;
     x -= rv.h0;
     rv.h1 += (x - rv.h1) * rv.lk;
     x -= rv.h1;
     rv_pre[rv.pw] = x;
+    rv_pre[RV_PRE_N + rv.pw] = s;
     rv.pre += rv.pdd;
     {
-        float p = (float)rv.pw - rv.pre, f;
-        int32_t k;
-        if (p < 0.0f)
-            p += (float)RV_PRE_N;
-        k = (int32_t)p;
-        f = p - (float)k;
-        x = rv_pre[(uint32_t)k & (RV_PRE_N - 1u)] * (1.0f - f) + rv_pre[(uint32_t)(k + 1) & (RV_PRE_N - 1u)] * f;
+        const float p = (float)rv.pw - rv.pre;
+        rv_pre_at(p, &x, &s);
         if (rv.xf < 1.0f) {
-            float xo;
-            p -= rv.pxd;
-            if (p < 0.0f)
-                p += (float)RV_PRE_N;
-            else if (p >= (float)RV_PRE_N)
-                p -= (float)RV_PRE_N;
-            k = (int32_t)p;
-            f = p - (float)k;
-            xo = rv_pre[(uint32_t)k & (RV_PRE_N - 1u)] * (1.0f - f) + rv_pre[(uint32_t)(k + 1) & (RV_PRE_N - 1u)] * f;
+            float xo, so;
+            rv_pre_at(p - rv.pxd, &xo, &so);
             x = xo + (x - xo) * rv.xf;
+            s = so + (s - so) * rv.xf;
         }
     }
     rv.pw = (rv.pw + 1u) & (RV_PRE_N - 1u);
+    fl = RV_FEED * rv.ig * (x + s);      /* the stereo feed: each side, before the diffusers blur it (these are the
+                                          * early reflections too: each side's own, 20 .. 58 ms on the Hall) */
+    fr = RV_FEED * rv.ig * (x - s);
     for (i = 0; i < 4u; i++) {           /* the diffusers: all-passes, g = 5/8 */
         float *b = rv.ap[i], z = b[rv.app[i]], u = x - 0.625f * z;
         b[rv.app[i]] = u;
@@ -507,7 +539,7 @@ static inline void rv_tick(float x, float *ol, float *or_)
             rv.app[i] = 0;
         x = z + 0.625f * u;
     }
-    x *= rv.ig;
+    x *= rv.ig * RV_MIDK;
     /* the lines' reads: each at its length, a ramp over the block (rv_block) */
     for (i = 0; i < 8u; i++) {
         float p, f;
@@ -536,9 +568,9 @@ static inline void rv_tick(float x, float *ol, float *or_)
         rv.xf = fm_minf(rv.xf + RV_XSTEP, 1.0f);
     {
         float l = r[0] - r[1] + r[4] - r[5], rr = r[2] - r[3] + r[6] - r[7], m = (l + rr) * 0.5f;
-        float s = (l - rr) * 0.5f * rv.width;
-        *ol = m + s;
-        *or_ = m - s;
+        float w = (l - rr) * 0.5f * rv.width;
+        *ol = m + w;
+        *or_ = m - w;
     }
     for (i = 0; i < 8u; i++) {           /* the damping and the gains (x 1/sqrt 8: the Hadamard's scale) */
         rv.lp[i] += (r[i] - rv.lp[i]) * rv.dk;
@@ -552,6 +584,20 @@ static inline void rv_tick(float x, float *ol, float *or_)
         float b4 = a4 + a6, b5 = a5 + a7, b6 = a4 - a6, b7 = a5 - a7;
         v[0] = b0 + b4; v[1] = b1 + b5; v[2] = b2 + b6; v[3] = b3 + b7;
         v[4] = b0 - b4; v[5] = b1 - b5; v[6] = b2 - b6; v[7] = b3 - b7;
+    }
+    {   /* the feed into four lines, two a side (0 and 5 out on the left, 2 and 7 on the right), with their out
+         * signs (written out: in a loop it cost twice as much) */
+        float *const a0 = rv.line[0], *const a5 = rv.line[5], *const a2 = rv.line[2], *const a7 = rv.line[7];
+        const uint32_t w0 = rv.fw[0], w1 = rv.fw[1], w2 = rv.fw[2], w3 = rv.fw[3];
+        const uint32_t c0 = rv.cap[0], c5 = rv.cap[5], c2 = rv.cap[2], c7 = rv.cap[7];
+        a0[w0] += fl;
+        a5[w1] -= fl;
+        a2[w2] += fr;
+        a7[w3] -= fr;
+        rv.fw[0] = w0 + 1u >= c0 ? 0u : w0 + 1u;
+        rv.fw[1] = w1 + 1u >= c5 ? 0u : w1 + 1u;
+        rv.fw[2] = w2 + 1u >= c2 ? 0u : w2 + 1u;
+        rv.fw[3] = w3 + 1u >= c7 ? 0u : w3 + 1u;
     }
     for (i = 0; i < 8u; i++) {           /* the writes */
         rv.line[i][rv.pos[i]] = rv_sat(v[i] + x);
@@ -780,6 +826,7 @@ static DR_RAM_CODE void fx_run(float *l, float *r, uint32_t n)
             w1 += drw[1];
             w2 += drw[2];
             sl[j] = (l[j] + r[j]) * 0.5f * w0 + wet_m[j] * w1 + in_m[j] * w2;
+            sr[j] = (l[j] - r[j]) * 0.5f * w0;   /* its side: only on the route that takes both (the others are mono) */
         }
     }
     /* REVERB at the half rate: the send down, the network, the wet up */
@@ -797,11 +844,12 @@ static DR_RAM_CODE void fx_run(float *l, float *r, uint32_t n)
         }
     }
     for (j = 0; j + 1u < n; j += 2u) {
-        float a = sl[j], b = sl[j + 1u], x, ol, or_;
+        float a = sl[j], b = sl[j + 1u], c = sr[j], d = sr[j + 1u], x, y, ol, or_;
         x = (hb_ap(&rv.dn, 1, HB_A1, hb_ap(&rv.dn, 0, HB_A0, b)) + hb_ap(&rv.dn, 3, HB_A3, hb_ap(&rv.dn, 2, HB_A2, a))) * 0.5f;
+        y = (hb_ap(&rv.dns, 1, HB_A1, hb_ap(&rv.dns, 0, HB_A0, d)) + hb_ap(&rv.dns, 3, HB_A3, hb_ap(&rv.dns, 2, HB_A2, c))) * 0.5f;
         if (sh.amt > 0.0f)
             x = x * (1.0f - SH_DRY * sh.amt) + SH_GAIN * sh.amt * sh_tick(x);
-        rv_tick(x, &ol, &or_);
+        rv_tick(x, y, &ol, &or_);
         sl[j] = hb_ap(&rv.up[0], 1, HB_A1, hb_ap(&rv.up[0], 0, HB_A0, ol));
         sl[j + 1u] = hb_ap(&rv.up[0], 3, HB_A3, hb_ap(&rv.up[0], 2, HB_A2, ol));
         sr[j] = hb_ap(&rv.up[1], 1, HB_A1, hb_ap(&rv.up[1], 0, HB_A0, or_));
