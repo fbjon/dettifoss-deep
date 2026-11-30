@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the Strings pad on the starting sound, the progression's steps at
+# Snap 80 and Thickness 80 (feedback FM players drifting, each with its own vibrato and scoop, through the string
+# body). Not a test of its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+kpage 1
+turn K1 80
+kpage 0
+set 87 80
+padkind 3
+wait 600
+wav pad-strings.wav
+tapkey 0
+wait 4000
+tapkey 0
+wait 4000
+tapkey 0
+wait 4000
+tapkey 0
+wait 4000
+tapkey 0
+wait 4000
+wavstop

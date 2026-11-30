@@ -18,7 +18,7 @@
  *   wav FILE | wavstop           start / stop recording the output
  *   chord G MAIN IV              drone G's chord notes: its main (MIDI x 100), its partner's interval (cents, "-" off)
  *   chordgo ON SNAP              both drones to their chord notes (1) or back to the sound (0), as Snap 0..100 says
- *   padkind K                    the pad Thickness brings in: 0 saws, 1 Wide saws, 2 Felt (a Preset's, dr_pad_kind)
+ *   padkind K                    the pad Thickness brings in: 0 saws, 1 Wide saws, 2 Felt, 3 Strings (a Preset's, dr_pad_kind)
  *   peakreset                    restart the output peak (expect peak_db_min / peak_db_max)
  *   shot FILE.png                save the screen
  *   leds                         print the lit buttons and keys

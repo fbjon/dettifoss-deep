@@ -353,8 +353,9 @@ void dr_pad_run(void);                         /* the block's pad path, on which
 #define DR_PAD_N 48
 void dr_pad_voice(int i, int note_c, int pan, int level);
 void dr_pad_wave(int i, int wave);              /* (a saw until set) */
-/* the pad Thickness brings in under a chord: its kind (fixed for now, set with a Preset): 0 saws, 1 Wide saws, 2 Felt */
-#define DR_PAD_KINDS 3
+/* the pad Thickness brings in under a chord: its kind (fixed for now, set with a Preset): 0 saws, 1 Wide saws, 2 Felt,
+ * 3 Strings */
+#define DR_PAD_KINDS 4
 void dr_pad_kind(int kind);
 void dr_pad_env(int attack_ms, int release_ms);
 void dr_pad_filter(int cutoff_c, int reso);
