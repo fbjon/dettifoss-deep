@@ -1112,8 +1112,8 @@ typedef struct {
     uint8_t bg, up;                             /* its section's body (pv_sections: 1 basses .. 4 violins; 0 none);
                                                  * a bowed player's bow going up */
     uint8_t sk, sq;                             /* ... control steps it keeps its steering for; steps it kept it */
-    uint8_t cut;                                /* ... 1: one of its section's few kept through a marcato change's
-                                                 * overlap (pad_chord_off); 2: let go quickly there */
+    uint8_t cut;                                /* ... 2: let go quickly (a marcato change's old player, pad_chord);
+                                                 * 4: its new note a new stroke, at once (pvb_marcato) */
 } pv_t;
 static struct {
     pv_t v[DR_PAD_N];
@@ -1842,7 +1842,7 @@ typedef struct {
 #define PV_BOWED 5                               /* ... a bowed string (pv_run) */
 #define PV_CRB 64u                               /* ... its players' control step (pv_run) */
 enum { PVS_NONE, PVS_BASS, PVS_CELLO, PVS_VIOLIN, PVS_N };   /* (the violas in the violins' body) */
-static const uint8_t PVS_KEEP[PVS_N] = {0, 1, 1, 1};   /* a section's players kept through a marcato change */
+#define PVB_FRESH 4                              /* new players a marcato change may bring in (pvb_marcato) */
 #define PAD_BOWED(tones, copies, oct, w, t0, t1, body, k)                                                             \
     {PV_BOWED, tones, copies, oct, 0.1f, 0.0f, PAD_BOW_L * (k), w, t0, t1, body}
 #define PAD_BOW_L 0.8f                           /* (level with Strings at Thickness 80) */
@@ -2002,7 +2002,7 @@ static void pad_chord_set(float glide)          /* the sounding half's notes, sp
                 const float lb = c == 0 && q->t0 <= 0.0f ? q->lvl : q->lvl * fm_clampf((t - tc) * (1.0f / 0.15f), 0.0f, 1.0f);
                 pad_voice_set(v0 + n, q->wave, nt + (q->copies > 1 ? o * det : det), (q->body ? od : o) * sp * q->w,
                               heard ? (q->body ? lb : l) : 0.0f, glide, i ? pk->scoop : 0.0f, q->body);
-                pv.v[v0 + n].cut = (uint8_t)(c < PVS_KEEP[q->body]);
+                pv.v[v0 + n].cut = 0;
             }
         }
     }
@@ -2019,6 +2019,56 @@ static void pad_chord_off(float rel)             /* the sounding half released, 
         pv.v[padc_bank * PADC_HALF + k].lvl = 0.0f;
     padc_on = 0;
     padc_nv = 0;
+}
+/* Bowed, a marcato change (Snap's pad part, or after a rest): a player still sounding takes its new note on the same
+ * string with a new stroke (its slot on the new half takes over the old one's state), as a player changes note
+ * without a new voice. A player leaping more than a fourth comes in fresh on the new half while the old lets go
+ * (~50 ms), but at most PVB_FRESH a change, the highest first: the rest restrike too, so a change never sounds
+ * (or costs) twice the players (Frej, 2026-12-01) */
+static void pvb_marcato(void)
+{
+    const int n0 = padc_bank * PADC_HALF, o0 = (padc_bank ^ 1u) * PADC_HALF;
+    uint8_t leap[PADC_HALF];
+    int k, j, nl = 0;
+    for (k = 0; k < PADC_HALF; k++) {
+        const pv_t *nv = &pv.v[n0 + k], *ov = &pv.v[o0 + k];
+        leap[k] = 0;
+        if (ov->wave == PV_BOWED && ov->amp > 0.0f && nv->lvl > 0.0f && fm_fabsf(nv->nt - ov->nt) > 5.01f)
+            leap[k] = 1, nl++;
+    }
+    for (; nl > PVB_FRESH; nl--) {               /* (too many leaps: the lowest restrike instead) */
+        j = -1;
+        for (k = 0; k < PADC_HALF; k++)
+            if (leap[k] && (j < 0 || pv.v[n0 + k].nt < pv.v[n0 + j].nt))
+                j = k;
+        leap[j] = 0;
+    }
+    for (k = 0; k < PADC_HALF; k++) {
+        pv_t *nv = &pv.v[n0 + k], *ov = &pv.v[o0 + k];
+        if (ov->wave != PV_BOWED || ov->amp <= 0.0f)
+            continue;
+        if (leap[k] || nv->lvl <= 0.0f || nv->wave != PV_BOWED) {
+            ov->cut = 2u;                       /* (let go) */
+            continue;
+        }
+        {                                       /* the same player, a new stroke on its new note a moment after the
+                                                 * key (up to 30 ms) */
+            const float nt = nv->nt, lvl = nv->lvl, gl = nv->gl, gr = nv->gr, pk = nv->pk;
+            *nv = *ov;
+            nv->nt = nt;
+            nv->ns = 0.0f;
+            nv->lvl = lvl;
+            nv->gl = gl;
+            nv->gr = gr;
+            nv->pk = pk;
+            nv->gc = -(0.001f + 0.03f * pvo_rand());
+            nv->gv = 1e6f;
+            nv->cut = 4u;
+            nv->sk = 0;
+            ov->amp = ov->lvl = 0.0f;
+            ov->sk = ov->cut = 0;
+        }
+    }
 }
 /* as Snap says: a wash or legato glides the sounding voices to the new notes (over the drones' time); a pad's change
  * brings them in on the other half over its attack while the old release over its own (snap_att, snap_brel) */
@@ -2037,19 +2087,12 @@ static void pad_chord(int on, int snap)          /* a chord in or let go */
         pad_chord_off(snap >= DR_SNAP_PAD ? snap_brel(snap) : snap_rel(snap));
     if (!in)
         return;
-    if (PAD_KIND[pad_kind].force > 0.0f) {      /* (Bowed: the old chord's players, still fading, let go at once as the
-                                                 * new come in, but a few in each section, more up high (PVS_KEEP), so
-                                                 * a change doesn't sound twice the players; Frej, 2026-12-01) */
-        int k;
-        for (k = 0; k < PADC_HALF; k++) {
-            pv_t *v = &pv.v[padc_bank * PADC_HALF + k];
-            v->cut = (uint8_t)(v->lvl <= 0.0f && !(v->cut & 1u) ? 2u : v->cut & 1u);
-        }
-    }
     padc_bank ^= 1u;
     padc_on = 1;
     pv.att = 1.0f / snap_att(snap);
     pad_chord_set(0.0f);
+    if (PAD_KIND[pad_kind].force > 0.0f)
+        pvb_marcato();
 }
 static void chord_rest(int snap, int bass)
 {
@@ -4320,6 +4363,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                     v->gn0 = v->note;
                                     v->gc = v->gv > 1e5f ? 2.0f : 0.0f;
                                     v->note = v->gv > 1e5f ? v->nt : v->note;
+                                    v->tb = v->cut & 4u ? 0.0f : v->tb;   /* (marcato: a new stroke with it) */
                                 }
                             } else {                    /* gliding, quick at first: the bow lightened 15 % through it */
                                 const float x = fm_minf(v->gc, 1.0f), e = 1.0f - x;
@@ -4339,9 +4383,11 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             r = (float)(pv.rnd >> 8) * (1.0f / 16777216.0f);
                             v->up ^= 1u;
                             v->ta = 0.0f;
-                            v->hv = 0.0f;
+                            v->hv = v->cut & 4u ? 0.6f * (0.4f + 0.6f * fl) : 0.0f;   /* (marcato: a heavy one, the
+                                                     * string's motion begun anew, not mirrored) */
                             v->sha = !v->up && f > 0.82f && r < 0.4f ? 6.0f + 20.0f * r : 0.0f;
-                            v->xm1 = v->xm1 > 0.0f ? v->xm1 : 1e-3f;
+                            v->xm1 = v->cut & 4u || v->xm1 > 0.0f ? v->xm1 : 1e-3f;
+                            v->cut &= (uint8_t)~4u;
                             v->tb = bow_len(fl) * (0.85f + 0.3f * r);
                         }
                         {                               /* into the turn and out of it: the bow slower and lighter */
