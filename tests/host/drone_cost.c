@@ -136,7 +136,7 @@ static const char *const names[] = {
     "the same, the arp in sixteenths, its tails at their longest",
     "a pad's change every 0.25 s, Thickness 100, Wide saws",
     "the same, Strings (feedback FM, players moving, the body)",
-    "the same, Bowed at fff (24 bowed players, section bodies)",
+    "the same, Bowed at fff (16 bowed players a half, section bodies)",
     "the same, legato (each player's note at its own bow's turn)",
 };
 #define NCASES ((int)(sizeof names / sizeof names[0]))
