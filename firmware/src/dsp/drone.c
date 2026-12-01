@@ -1822,8 +1822,8 @@ static const padkind_t PAD_KIND[DR_PAD_KINDS] = {
     /* 3: STRINGS (an ensemble's, no samples or chorus): feedback FM players, brighter as each swells, four a tone a
      * few cents apart, each drifting and with its own vibrato and bow's scoop; the top doubled an octave up
      * (the firsts) where the others have their octave; through a string body */
-    {{{PV_FBFM, 1, 1, 0, 0.0f, 0.0f, 0.56f, 0.0f, 0.0f, 0.0f}, {PV_FBFM, 14, 4, 0, 0.06f, 0.06f, 0.43f, 1.0f, 0.0f, 0.0f},
-      {PV_FBFM, 8, 3, 1, 0.06f, 0.04f, 0.32f, 1.0f, 0.1f, 0.6f}, PAD_BASS2(PV_FBFM, 0.4f), PAD_SUB}, 5, 100.0f, 1.9f,
+    {{{PV_FBFM, 1, 1, 0, 0.0f, 0.0f, 0.72f, 0.0f, 0.0f, 0.0f}, {PV_FBFM, 14, 4, 0, 0.06f, 0.06f, 0.55f, 1.0f, 0.0f, 0.0f},
+      {PV_FBFM, 8, 3, 1, 0.06f, 0.04f, 0.41f, 1.0f, 0.1f, 0.6f}, PAD_BASS2(PV_FBFM, 0.52f), PAD_SUB}, 5, 100.0f, 1.9f,
      0.0f, 4.0f, 1.0f, 8.0f, 5.4f, 12.0f, 1},
 };
 static uint8_t padc_nv;                          /* how many voices the sounding half has */
