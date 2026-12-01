@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the Bowed pad, the starting sound's, through the progression's steps
+# at Snap 80, first with a few players (Thickness 10), then all of them (Thickness 100): bowed players in their
+# sections, each section through its own body. Not a test of its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+kpage 1
+turn K1 80
+kpage 0
+set 87 10
+wait 600
+wav pad-bowed.wav
+tapkey 0
+wait 4000
+tapkey 0
+wait 4000
+set 87 100
+tapkey 0
+wait 4000
+tapkey 0
+wait 4000
+tapkey 0
+wait 4000
+wavstop
