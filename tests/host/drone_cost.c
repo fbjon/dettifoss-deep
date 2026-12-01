@@ -137,8 +137,11 @@ static const char *const names[] = {
     "a pad's change every 0.25 s, Thickness 100, Wide saws",
     "the same, Strings (feedback FM, players moving, the body)",
     "the same, Bowed at fff (24 bowed players, section bodies)",
+    "the same, legato (each player's note at its own bow's turn)",
 };
 #define NCASES ((int)(sizeof names / sizeof names[0]))
+
+static int pad_snap = DR_SNAP_PAD;                                 /* (pad_render) the changes' Snap */
 
 static void setup(int c)
 {
@@ -215,27 +218,30 @@ static void setup(int c)
     }
     case 15:
     case 16:
-    case 17:                                                        /* Thickness's pad at its fullest, both halves
-                                                                     * sounding through each change (pad_render) */
+    case 17:
+    case 18:                                                        /* Thickness's pad at its fullest, both halves
+                                                                     * sounding through each change (pad_render);
+                                                                     * legato: one half, every player turning */
         drone(1, 2, 2);
         dr_pad_kind(c == 15 ? 1 : c == 16 ? 3 : 4);
-        if (c == 17)
+        pad_snap = c == 18 ? 50 : DR_SNAP_PAD;
+        if (c >= 17)
             dr_set(P_DARK, 100);                                    /* (Bowed at fff: every bow's bite) */
         dr_set(P_THICK, 100);
         dr_chord(0, 4500, 700, 1);
         dr_chord(1, 6000, 400, 1);
-        dr_chord_go(1, DR_SNAP_PAD);
+        dr_chord_go(1, pad_snap);
         break;
     }
 }
 
-static void pad_render(int32_t *out, uint32_t n, uint32_t gain)   /* cases 11, 12, 15-17: a new chord every 43 blocks */
+static void pad_render(int32_t *out, uint32_t n, uint32_t gain)   /* cases 11, 12, 15-18: a new chord every 43 blocks */
 {
     static uint32_t b;
     if (++b % 43u == 0) {
         dr_chord(0, b & 64u ? 4100 : 4500, 700, 1);
         dr_chord(1, b & 64u ? 5700 : 6000, 400, 1);
-        dr_chord_go(1, DR_SNAP_PAD);
+        dr_chord_go(1, pad_snap);
     }
     dr_render(out, n, gain);
 }
