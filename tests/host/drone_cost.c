@@ -136,7 +136,7 @@ static const char *const names[] = {
     "the same, the arp in sixteenths, its tails at their longest",
     "a pad's change every 0.25 s, Thickness 100, Wide saws",
     "the same, Strings (feedback FM, players moving, the body)",
-    "the same, Bowed (24 bowed players, four section bodies)",
+    "the same, Bowed at fff (24 bowed players, section bodies)",
 };
 #define NCASES ((int)(sizeof names / sizeof names[0]))
 
@@ -219,6 +219,8 @@ static void setup(int c)
                                                                      * sounding through each change (pad_render) */
         drone(1, 2, 2);
         dr_pad_kind(c == 15 ? 1 : c == 16 ? 3 : 4);
+        if (c == 17)
+            dr_set(P_DARK, 100);                                    /* (Bowed at fff: every bow's bite) */
         dr_set(P_THICK, 100);
         dr_chord(0, 4500, 700, 1);
         dr_chord(1, 6000, 400, 1);
