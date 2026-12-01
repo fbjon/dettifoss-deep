@@ -566,7 +566,7 @@ static void splash(void)
 
 static void fm1_main(void)
 {
-    int32_t knob = 512 * 16;
+    int32_t knob = 0;                            /* (MASTER filtered from 0, so nothing sounds before the pot is read) */
     uint32_t last_frame = 0;
     {
         uint32_t f = irq_save();
