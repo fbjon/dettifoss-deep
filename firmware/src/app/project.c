@@ -157,14 +157,20 @@ static const int16_t PRESET_CHANGES[][PRESET_N + 1] = {
 static const char *const PRESET_NAME[] = {"DETTIFOSS", "WIDE", "FELT", "SIBYL", "HAZE", "SONAR", "CISTERN",
                                           "DREAMHOUSE", "TAPE", "ABYSS", "ASHRAM", "TELEGRAPH", "FALLING", "PISTON", "HOWL", "BARE"};
 _Static_assert(sizeof PRESET_NAME / sizeof PRESET_NAME[0] == NPRESETS, "a name for each Preset");
-/* the pad Thickness brings in under a chord and the lead's sound, a Preset's (one index for both, drone.h's
- * DR_PAD_KINDS and DR_LEAD_KINDS; fixed for now, not saved: a sound recalled from a bank keeps the one before) */
-static const uint8_t PRESET_PAD[] = {0, 0, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-_Static_assert(sizeof PRESET_PAD == NPRESETS, "a pad for each Preset");
+/* the pad Thickness brings in under a chord and the lead's sound, a Preset's (drone.h's DR_PAD_KINDS and
+ * DR_LEAD_KINDS; fixed for now, not saved: a sound recalled from a bank keeps the one before) */
+static const uint8_t PRESET_PAD[] = {3, 0, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t PRESET_LEAD[] = {0, 0, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+_Static_assert(sizeof PRESET_PAD == NPRESETS && sizeof PRESET_LEAD == NPRESETS, "a pad and a lead for each Preset");
 int preset_pad(int bank, int n)
 {
     n += bank == BANK_PRESETS2 ? NPLAY : 0;
     return BANK_IS_PRESETS(bank) && n >= 0 && n < NPRESETS ? PRESET_PAD[n] : -1;
+}
+int preset_lead(int bank, int n)
+{
+    n += bank == BANK_PRESETS2 ? NPLAY : 0;
+    return BANK_IS_PRESETS(bank) && n >= 0 && n < NPRESETS ? PRESET_LEAD[n] : -1;
 }
 /* the arp a Preset sets on its page (Division, Pattern, Length, as the knobs) and its sound (dr_arp_set 4-8: wave,
  * brightness, register, triad, level); the knobs move it from there, the Tempo stays the player's. Each heard over

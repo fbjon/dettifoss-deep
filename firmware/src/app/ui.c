@@ -1206,7 +1206,7 @@ static void scene_recall(int n, int keep)              /* a white key: morph the
         undo_keep();
     if (preset_pad(proj.bank, n) >= 0) {           /* a Preset's pad and lead */
         dr_pad_kind(preset_pad(proj.bank, n));
-        live_lead_kind(preset_pad(proj.bank, n));
+        live_lead_kind(preset_lead(proj.bank, n));
         live_arp_preset(preset_arp(proj.bank, n));
     }
     for (k = 0; k < DR_NPARAMS; k++) {
@@ -1232,7 +1232,7 @@ static void scene_play(int bank, int n)
         return;
     if (preset_pad(bank, n) >= 0) {
         dr_pad_kind(preset_pad(bank, n));
-        live_lead_kind(preset_pad(bank, n));
+        live_lead_kind(preset_lead(bank, n));
         live_arp_preset(preset_arp(bank, n));
     }
     for (k = 0; k < DR_NPARAMS; k++) {
@@ -2565,6 +2565,7 @@ void ui_init(void)
     ui.save_q = -2;
     ui.splash_t0 = plat_ms();
     live_restore();                                    /* the Live pages' settings, as saved */
+    dr_pad_kind(preset_pad(BANK_PRESETS, 0));          /* the pad P1's, as a new project's sound (not saved) */
     lcd_fill(0, 0, 240, 240, K_BG);
 }
 

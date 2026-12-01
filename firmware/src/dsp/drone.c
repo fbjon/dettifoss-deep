@@ -1072,7 +1072,7 @@ static float ld_glk = 1.0f / 0.07f, ld_vibk = 1.0f, ld_presk = 1.0f;   /* the pl
 #define AR_LMAX 8                                /* the most tones in a run: four, over two octaves */
 #define AR_LVL 0.5f                              /* a note at its peak; less as the tails overlap (arp_follow) */
 static const uint8_t AR_DIV[DR_ARP_NDIV] = {1, 2, 3, 4};   /* steps a beat: 1/4, 1/8, 1/8T, 1/16 */
-static const uint8_t AR_WAVE[3] = {DR_SAW, DR_SAW, DR_TRI};   /* the pad's kind's, unless a Preset says (ar.wv) */
+static const uint8_t AR_WAVE[DR_PAD_KINDS] = {DR_SAW, DR_SAW, DR_TRI, DR_SAW};   /* the pad's kind's, unless a Preset says (ar.wv) */
 static const float AR_G[4] = {0.5f, 0.5f, 1.0f, 0.7f};   /* each wave's (the triangle through the same filter: 6 dB
                                                  * louder than the saw; the sine as loud; the square 3 dB) */
 typedef struct {
@@ -1095,7 +1095,10 @@ static struct {
 typedef struct {
     float ph, note, gl, gr, lvl, amp;           /* gl, gr: the pan's gains; lvl: the level it goes to */
     float nt, ns;                               /* a glide: the note it goes to, semitones a second (0: there) */
-    int wave;                                   /* DR_SINE .. DR_SAW */
+    float dr, dv;                               /* its drift (pv_mod): the wander, the noise it follows (cents / drift) */
+    float vph, vo, sc;                          /* its vibrato's phase, its onset (< 0: not yet), its scoop (cents) */
+    float fb0, fb1, pk;                         /* feedback FM's last two outputs; the level it came in at */
+    int wave;                                   /* DR_SINE .. DR_SAW, PV_FBFM */
 } pv_t;
 static struct {
     pv_t v[DR_PAD_N];
@@ -1104,6 +1107,9 @@ static struct {
     float fco;                                  /* ... moved by Dark and the LFO (pad_follow), semitones */
     float chm, cht, chph, chl;                  /* the chorus (pv_chorus): its mix gliding to cht, the LFO's phase, value */
     uint32_t chw;                               /* ... where the line is written next */
+    float bm, bt, bz[4][2][2], hz[2];           /* the body (pv_body): its mix gliding to bt, the peaks' and the
+                                                 * high-pass's states */
+    uint32_t rnd;                               /* the drift's noise */
     int live;
 } pv __attribute__((aligned(32)));
 /* THE PAD'S INSERT, a chorus in the old string machines' way: the pad's two sides summed into one short line, read at
@@ -1116,6 +1122,15 @@ static struct {
 static float pv_chd[PV_CH_N] __attribute__((aligned(32)));
 static uint8_t padc_bank, padc_on;               /* Thickness's pad (pad_chord): the half sounding, whether it plays */
 static uint8_t pad_kind;                         /* ... its kind (PAD_KIND, below) */
+static void pv_body_init(void);                  /* (the body's peaks: pv_body) */
+static void pv_body_zero(void)
+{
+    int b, c;
+    for (b = 0; b < 4; b++)
+        for (c = 0; c < 2; c++)
+            pv.bz[b][c][0] = pv.bz[b][c][1] = 0.0f;
+    pv.hz[0] = pv.hz[1] = 0.0f;
+}
 static void pv_reset(void)
 {
     static const pv_t none;
@@ -1134,6 +1149,9 @@ static void pv_reset(void)
     pv.live = 0;
     pv.chm = pv.cht = pv.chph = pv.chl = 0.0f;
     pv.chw = 0;
+    pv.bm = pv.bt = 0.0f;
+    pv_body_zero();
+    pv.rnd = 0x9e3779b9u;
     pad_kind = 0;
     for (i = 0; i < (int)PV_CH_N; i++)
         pv_chd[i] = 0.0f;
@@ -1150,6 +1168,7 @@ void dr_init(void)
         ld = none;
     }
     pv_reset();
+    pv_body_init();
     mac_p[0] = mac_p[1] = mac_gp[0] = mac_gp[1] = 0.0f;
     macro_reset();
     for (i = 0; i < DR_NPARAMS; i++) {
@@ -1772,11 +1791,19 @@ typedef struct {
     int8_t oct;
     float d0, dd, lvl, w, t0, t1;
 } padsec_t;
+/* and how its players move (pv_mod), each on its own: a drift, a slow random wander of the pitch (its spread in
+ * cents, how slowly in seconds), a vibrato (cents, Hz; each player a little faster or slower, deeper or shallower,
+ * coming in after its note starts), a scoop (a new note starting up to this many cents flat, settling in ~50 ms:
+ * a bow's bite; never on the bass). The insert after the filter: the chorus (its mix), or a string body (pv_body) */
 typedef struct {
     padsec_t sec[5];
     uint8_t n;
     float fc, k, ch;                             /* ch: the chorus's mix, 0 none */
+    float drift, dts, vib, vhz, scoop;
+    uint8_t body;
 } padkind_t;
+#define PV_FBFM 4                                /* a pad voice's wave past DR_SQUARE: feedback FM (pv_run) */
+#define PAD_STILL 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0   /* no drift, vibrato or scoop; the chorus */
 #define PAD_OCT_L 0.25f                          /* the octave's level (it was the drones' own, on the main core) */
 #define PAD_OCT(l) {DR_TRI, 14, 2, 1, 0.03f, 0.02f, l, 1.0f, 0.1f, 0.6f}
 #define PAD_SUB {DR_SINE, 1, 1, -1, -0.05f, 0.0f, 0.9f, 0.0f, 0.5f, 1.0f}
@@ -1784,19 +1811,37 @@ typedef struct {
 static const padkind_t PAD_KIND[DR_PAD_KINDS] = {
     /* 0: saws: the bass one, each other tone a pair */
     {{{DR_SAW, 1, 1, 0, 0.0f, 0.0f, 0.7f, 0.0f, 0.0f, 0.0f}, {DR_SAW, 14, 2, 0, 0.04f, 0.08f, 1.0f, 1.0f, 0.0f, 0.0f},
-      PAD_OCT(PAD_OCT_L), PAD_BASS2(DR_SAW, 0.6f), PAD_SUB}, 5, 96.0f, 1.4f, 0.0f},
+      PAD_OCT(PAD_OCT_L), PAD_BASS2(DR_SAW, 0.6f), PAD_SUB}, 5, 96.0f, 1.4f, 0.0f, PAD_STILL},
     /* 1: WIDE SAWS (the synthesis recipes'): four saws a tone; the octave a little louder (it had two: its own and the
      * drones') */
     {{{DR_SAW, 1, 1, 0, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f}, {DR_SAW, 14, 4, 0, 0.06f, 0.05f, 0.45f, 1.0f, 0.0f, 0.0f},
-      PAD_OCT(0.35f), PAD_BASS2(DR_SAW, 0.5f), PAD_SUB}, 5, 90.0f, 1.6f, 0.5f},
+      PAD_OCT(0.35f), PAD_BASS2(DR_SAW, 0.5f), PAD_SUB}, 5, 90.0f, 1.6f, 0.5f, PAD_STILL},
     /* 2: FELT (the recipes' felt and air, its body): warm triangles, a pair a tone, the filter low */
     {{{DR_TRI, 1, 1, 0, 0.0f, 0.0f, 0.56f, 0.0f, 0.0f, 0.0f}, {DR_TRI, 14, 2, 0, 0.04f, 0.03f, 0.77f, 1.0f, 0.0f, 0.0f},
-      PAD_OCT(PAD_OCT_L), PAD_BASS2(DR_TRI, 0.6f), PAD_SUB}, 5, 81.0f, 1.8f, 0.35f},
+      PAD_OCT(PAD_OCT_L), PAD_BASS2(DR_TRI, 0.6f), PAD_SUB}, 5, 81.0f, 1.8f, 0.35f, PAD_STILL},
+    /* 3: STRINGS (an ensemble's, no samples or chorus): feedback FM players, brighter as each swells, four a tone a
+     * few cents apart, each drifting and with its own vibrato and bow's scoop; the top doubled an octave up
+     * (the firsts) where the others have their octave; through a string body */
+    {{{PV_FBFM, 1, 1, 0, 0.0f, 0.0f, 0.72f, 0.0f, 0.0f, 0.0f}, {PV_FBFM, 14, 4, 0, 0.06f, 0.06f, 0.55f, 1.0f, 0.0f, 0.0f},
+      {PV_FBFM, 8, 3, 1, 0.06f, 0.04f, 0.41f, 1.0f, 0.1f, 0.6f}, PAD_BASS2(PV_FBFM, 0.52f), PAD_SUB}, 5, 100.0f, 1.9f,
+     0.0f, 4.0f, 1.0f, 8.0f, 5.4f, 12.0f, 1},
 };
 static uint8_t padc_nv;                          /* how many voices the sounding half has */
-static void pad_voice_set(int i, int wave, float note, float pan, float lvl, float glide)   /* (from drain) glide: s */
+static float pv_each(int i, float salt)          /* a player's own share of a spread, 0 .. 1, the same each time */
+{
+    const float x = (float)(i + 1) * 0.618034f + salt;
+    return x - fm_floorf(x);
+}
+/* (from drain) glide: s; scoop: cents a note coming in from silence starts flat */
+static void pad_voice_set(int i, int wave, float note, float pan, float lvl, float glide, float scoop)
 {
     pv_t *v = &pv.v[i];
+    if (lvl > 0.0f)
+        v->pk = lvl;
+    if (v->amp <= 0.0f && lvl > 0.0f) {         /* a player coming in: its vibrato later, its bow's bite now */
+        v->vo = -(0.3f + 0.6f * pv_each(i, 0.3f));
+        v->sc = -scoop * (0.5f + 0.7f * pv_each(i, 0.7f));
+    }
     if (wave != v->wave && v->amp > 0.0f)       /* another wave on a sounding voice: it comes in anew */
         glide = 0.0f;
     v->wave = wave;
@@ -1841,7 +1886,8 @@ static void pad_chord_set(float glide)          /* the sounding half's notes, sp
             const int heard = on[i] && (q->oct >= 0 || nt * 100.0f >= PAD_SUB_LO);
             for (c = 0; c < q->copies && n < PADC_HALF; c++, n++) {
                 const float o = q->copies > 1 ? (float)(2 * c) / (float)(q->copies - 1) - 1.0f : 0.0f;
-                pad_voice_set(v0 + n, q->wave, nt + (q->copies > 1 ? o * det : det), o * sp * q->w, heard ? l : 0.0f, glide);
+                pad_voice_set(v0 + n, q->wave, nt + (q->copies > 1 ? o * det : det), o * sp * q->w, heard ? l : 0.0f, glide,
+                              i ? pk->scoop : 0.0f);
             }
         }
     }
@@ -2137,6 +2183,7 @@ static void drain(void)
                 pv.fct = PAD_KIND[b].fc;
                 pv.k = PAD_KIND[b].k;
                 pv.cht = PAD_KIND[b].ch;
+                pv.bt = PAD_KIND[b].body ? 1.0f : 0.0f;
                 if (padc_on)
                     pad_chord_set(0.0f);
             }
@@ -3759,13 +3806,85 @@ static __attribute__((noinline)) void pv_chorus(uint32_t n)
     pv.chw = w;
 }
 
-/* the voices into padl / padr, then the stereo low-pass (one set of coefficients, two states) */
+/* THE STRING BODY, the Strings kind's insert: four fixed peaks (the air and wood resonances at 260 and 520 Hz, a dip
+ * at the nasal 1.3 kHz, the bridge hill at 2.9 kHz; RBJ's peaking EQ, set once at init) and a 20 Hz high-pass
+ * (feedback FM's offset follows its brightness, so it swells with each note: a thump under 5 Hz). Faded in and out
+ * over 50 ms as a kind changes; nothing while it's out */
+static const float PVB_F[4] = {260.0f, 520.0f, 1300.0f, 2900.0f}, PVB_DB[4] = {3.5f, 2.0f, -4.0f, 4.0f},
+                   PVB_Q[4] = {1.8f, 2.0f, 1.4f, 1.3f};
+#define PVB_HP 0.0028453f                        /* 1 - e^(-2 pi 20 / 44100) */
+static float pvb_c[4][5];                        /* b0 b1 b2 a1 a2, over a0 */
+static void pv_body_init(void)
+{
+    int b;
+    for (b = 0; b < 4; b++) {
+        const float A = fm_exp2f(PVB_DB[b] * (3.3219281f / 40.0f)), w = 2.0f * FM_PI * PVB_F[b] * (1.0f / DR_SR);
+        const float al = fm_sinf(w) / (2.0f * PVB_Q[b]), cw = fm_cosf(w), a0 = 1.0f / (1.0f + al / A);
+        pvb_c[b][0] = (1.0f + al * A) * a0;
+        pvb_c[b][1] = -2.0f * cw * a0;
+        pvb_c[b][2] = (1.0f - al * A) * a0;
+        pvb_c[b][3] = -2.0f * cw * a0;
+        pvb_c[b][4] = (1.0f - al / A) * a0;
+    }
+}
+static __attribute__((noinline)) void pv_body(uint32_t n)
+{
+    uint32_t j0, j;
+    int b, c;
+    if (pv.bm <= 0.0f && pv.bt <= 0.0f)
+        return;
+    for (j0 = 0; j0 < n; j0 += CR) {
+        const uint32_t je = j0 + CR < n ? j0 + CR : n;
+        const float dt = (float)(je - j0) * (1.0f / DR_SR);
+        const float m0 = pv.bm;
+        pv.bm += (pv.bt - pv.bm) * fm_minf(dt * (1.0f / 0.05f), 1.0f);
+        pv.bm = pv.bm < 1e-4f && pv.bt <= 0.0f ? 0.0f : pv.bm;
+        const float dm = (pv.bm - m0) / (float)(je - j0);
+        for (c = 0; c < 2; c++) {
+            float *x = c ? padr : padl, h = pv.hz[c], m = m0;
+            for (j = j0; j < je; j++) {
+                float y = x[j];
+                for (b = 0; b < 4; b++) {
+                    const float *k = pvb_c[b];
+                    float *z = pv.bz[b][c];
+                    const float o = k[0] * y + z[0];
+                    z[0] = k[1] * y - k[3] * o + z[1];
+                    z[1] = k[2] * y - k[4] * o;
+                    y = o;
+                }
+                h += PVB_HP * (y - h);
+                y -= h;
+                x[j] += m * (y - x[j]);
+                m += dm;
+            }
+            pv.hz[c] = fm_flush(h);
+            for (b = 0; b < 4; b++) {
+                pv.bz[b][c][0] = fm_flush(pv.bz[b][c][0]);
+                pv.bz[b][c][1] = fm_flush(pv.bz[b][c][1]);
+            }
+        }
+    }
+    if (pv.bm <= 0.0f)
+        pv_body_zero();
+}
+
+/* the voices into padl / padr, then the stereo low-pass (one set of coefficients, two states). A kind's players move
+ * on their own (PAD_KIND: drift, vibrato, scoop), each control step: the drift white noise through two one-poles
+ * (dts the time of each), scaled so its spread is one; the vibrato's rate and depth each player's own (0.88 .. 1.12
+ * of the kind's rate, 0.6 .. 1.2 of its depth), coming in over 0.8 s after a delay */
 static __attribute__((noinline)) void pv_run(uint32_t n)
 {
     uint32_t j0, j;
     int i, live = 0;
+    const padkind_t *pk = &PAD_KIND[pad_kind];
+    const int mod = pk->drift > 0.0f || pk->vib > 0.0f || pk->scoop > 0.0f;
+    float wa = 0.0f, wn = 0.0f;
     if (!pv.live)
         return;
+    if (pk->drift > 0.0f) {                     /* var of two one-poles on uniform noise: a^2 (1 + p^2) / (1 - p^2)^3 / 3 */
+        const float p = 1.0f - (wa = (float)CR / (DR_SR * pk->dts)), q = 1.0f - p * p;
+        wn = pk->drift * fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / wa;
+    }
     for (j0 = 0; j0 < n; j0 += CR) {
         const uint32_t je = j0 + CR < n ? j0 + CR : n;
         const float dt = (float)(je - j0) * (1.0f / DR_SR), inv = 1.0f / (float)(je - j0);
@@ -3785,17 +3904,54 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                 v->note = d > st ? v->note + st : d < -st ? v->note - st : v->nt;
                 v->ns = v->note == v->nt ? 0.0f : v->ns;
             }
-            inc = note_inc(v->note);
+            if (mod) {
+                float c = v->sc;
+                if (wn > 0.0f) {
+                    pv.rnd ^= pv.rnd << 13;
+                    pv.rnd ^= pv.rnd >> 17;
+                    pv.rnd ^= pv.rnd << 5;
+                    v->dv += wa * ((float)(int32_t)pv.rnd * (1.0f / 2147483648.0f) - v->dv);
+                    v->dr += wa * (v->dv - v->dr);
+                    c += wn * v->dr;
+                }
+                if (pk->vib > 0.0f) {
+                    v->vph += pk->vhz * (0.88f + 0.24f * pv_each(i, 0.1f)) * dt;
+                    v->vph -= v->vph >= 1.0f ? 1.0f : 0.0f;
+                    v->vo = fm_minf(v->vo + dt * (1.0f / 0.8f), 1.0f);
+                    c += pk->vib * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * fm_sin_turns(v->vph);
+                }
+                v->sc -= v->sc * fm_minf(dt * (1.0f / 0.05f), 1.0f);
+                inc = note_inc(v->note + c * 0.01f);
+            } else
+                inc = note_inc(v->note);
             ph = v->ph;
             gl = v->gl * (PV_GAIN * mx[MX_PAD]);
             gr = v->gr * (PV_GAIN * mx[MX_PAD]);
-            for (j = j0; j < je; j++) {
-                const float x = osc(v->wave, ph, inc, 0.5f);
-                a += da;
-                ph = advance(ph, inc);
-                padl[j] += a * gl * x;
-                padr[j] += a * gr * x;
-            }
+            if (v->wave == PV_FBFM) {           /* a sine moved by its last two outputs (the DX's way, against
+                                                 * squeal): near a sine quiet, saw-like full, as a bow presses; less
+                                                 * high up, where it would alias */
+                const float b = (0.5f + 0.9f * fm_minf(v->amp / fm_maxf(v->pk, 0.01f), 1.0f)) *
+                                fm_clampf((0.08f - inc) * 25.0f, 0.3f, 1.0f) * (0.5f / FM_TWO_PI);
+                float f0 = v->fb0, f1 = v->fb1;
+                for (j = j0; j < je; j++) {
+                    const float x = fm_sin_turns(ph + b * (f0 + f1));
+                    f1 = f0;
+                    f0 = x;
+                    a += da;
+                    ph = advance(ph, inc);
+                    padl[j] += a * gl * x;
+                    padr[j] += a * gr * x;
+                }
+                v->fb0 = f0;
+                v->fb1 = f1;
+            } else
+                for (j = j0; j < je; j++) {
+                    const float x = osc(v->wave, ph, inc, 0.5f);
+                    a += da;
+                    ph = advance(ph, inc);
+                    padl[j] += a * gl * x;
+                    padr[j] += a * gr * x;
+                }
             v->ph = ph;
         }
         pv.fc += (pv.fct + pv.fco - pv.fc) * fm_minf(dt * (1.0f / 0.03f), 1.0f);   /* a cutoff glides (30 ms) */
@@ -3817,6 +3973,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
         }
     }
     pv_chorus(n);
+    pv_body(n);
     pv.live = live;
     if (!live)
         pv.s1[0] = pv.s1[1] = pv.s2[0] = pv.s2[1] = 0.0f;   /* (its tail is under the voices' release) */

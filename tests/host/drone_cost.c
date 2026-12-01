@@ -134,6 +134,8 @@ static const char *const names[] = {
     "the same, the lead held (two saws, two filters)",
     "the pad path alone: 48 voices, its filter, the chorus, the lead",
     "the same, the arp in sixteenths, its tails at their longest",
+    "a pad's change every 0.25 s, Thickness 100, Wide saws",
+    "the same, Strings (feedback FM, players moving, the body)",
 };
 #define NCASES ((int)(sizeof names / sizeof names[0]))
 
@@ -210,10 +212,20 @@ static void setup(int c)
         dr_lead(7200, 1);
         break;
     }
+    case 15:
+    case 16:                                                        /* Thickness's pad at its fullest, both halves
+                                                                     * sounding through each change (pad_render) */
+        drone(1, 2, 2);
+        dr_pad_kind(c == 15 ? 1 : 3);
+        dr_set(P_THICK, 100);
+        dr_chord(0, 4500, 700, 1);
+        dr_chord(1, 6000, 400, 1);
+        dr_chord_go(1, DR_SNAP_PAD);
+        break;
     }
 }
 
-static void pad_render(int32_t *out, uint32_t n, uint32_t gain)   /* cases 11, 12: a new chord every 43 blocks */
+static void pad_render(int32_t *out, uint32_t n, uint32_t gain)   /* cases 11, 12, 15, 16: a new chord every 43 blocks */
 {
     static uint32_t b;
     if (++b % 43u == 0) {
@@ -239,14 +251,14 @@ int main(int argc, char **argv)
         if (c < 0 || c >= NCASES)
             return 2;
         setup(c);
-        cost(c == 11 || c == 12 ? pad_render : dr_render, &ns);
+        cost(c == 11 || c == 12 || c >= 15 ? pad_render : dr_render, &ns);
         printf("%s\n", names[c]);
         return 0;
     }
     printf("drone cost, host instructions per 44.1 kHz sample (device estimate 1.7 %% per 100):\n");
     for (c = 0; c < NCASES; c++) {
         setup(c);
-        ipc = cost(c == 11 || c == 12 ? pad_render : dr_render, &ns);
+        ipc = cost(c == 11 || c == 12 || c >= 15 ? pad_render : dr_render, &ns);
         report(names[c], ipc, ns, limit(c));
     }
     printf(bad ? "drone cost: OVER LIMIT\n" : "drone cost: ok\n");
