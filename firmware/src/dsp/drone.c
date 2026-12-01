@@ -4090,17 +4090,39 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
     float z00 = z[0][0], z01 = z[0][1], z10 = z[1][0], z11 = z[1][1];
     float z20 = z[2][0], z21 = z[2][1];
     uint32_t j;
+    {
+        const float c0 = k0[0], c1 = k0[1], c2 = k0[2], c4 = k0[4];
+        float *t0 = pvs_t[0], *t1 = pvs_t[1];
+        const uint32_t n = je - j0;
+        for (j = 0; j < n; j++) {
+            const float x = 0.5f * (t0[j] + t1[j]), y = 0.5f * (t0[j] - t1[j]);
+            const float o0 = c0 * x + z00;
+            z00 = c1 * (x - o0) + z01;
+            z01 = c2 * x - c4 * o0;
+            t0[j] = o0;
+            t1[j] = y;
+        }
+    }
+    {
+        const float c0 = k1[0], c1 = k1[1], c2 = k1[2], c4 = k1[4];
+        const float d0 = k2[0], d1 = k2[1], d2 = k2[2], d4 = k2[4];
+        float *t0 = pvs_t[0];
+        const uint32_t n = je - j0;
+        for (j = 0; j < n; j++) {
+            const float o0 = t0[j];
+            const float o1 = c0 * o0 + z10;
+            z10 = c1 * (o0 - o1) + z11;
+            z11 = c2 * o0 - c4 * o1;
+            {
+            const float o2 = d0 * o1 + z20;
+            z20 = d1 * (o1 - o2) + z21;
+            z21 = d2 * o1 - d4 * o2;
+            t0[j] = o2;
+            }
+        }
+    }
     for (j = j0; j < je; j++) {
-        const float x = 0.5f * (pvs_t[0][j - j0] + pvs_t[1][j - j0]), y = 0.5f * (pvs_t[0][j - j0] - pvs_t[1][j - j0]);
-        const float o0 = k0[0] * x + z00;
-        z00 = k0[1] * (x - o0) + z01;
-        z01 = k0[2] * x - k0[4] * o0;
-        const float o1 = k1[0] * o0 + z10;
-        z10 = k1[1] * (o0 - o1) + z11;
-        z11 = k1[2] * o0 - k1[4] * o1;
-        const float o2 = k2[0] * o1 + z20;
-        z20 = k2[1] * (o1 - o2) + z21;
-        z21 = k2[2] * o1 - k2[4] * o2;
+        const float o2 = pvs_t[0][j - j0], y = pvs_t[1][j - j0];
         const float v3 = o2 - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
         s1 = 2.0f * v1 - s1;
         s2 = 2.0f * v2 - s2;
@@ -4126,47 +4148,24 @@ typedef struct {                                /* a steady Bowed player's step 
     pv_t *v;
     float ph, inc, b, k, kc, c1, c2, a, da, gl, gr;
 } pvb_t;
-static inline void pvb_two(pvb_t *p, const pvb_t *q, float *ol, float *orr, uint32_t n)   /* p's and q's step, side by
-                                                 * side (the sides read and written once for both); p alone if no q.
-                                                 * The wave's u = b - 2 ph kept in place of the phase (two operations
-                                                 * a sample fewer), wrapping where ph would */
+/* a steady player's step, a function of its own so its loop keeps everything in registers (29 instructions a sample
+ * on the FM-1, against 34.5 a player for two side by side in pv_run). The wave's u = b - 2 ph kept in place of the
+ * phase, wrapping where ph would */
+static __attribute__((noinline)) void pvb_one(const pvb_t *p, float *ol, float *orr, uint32_t n)
 {
     const float b = p->b, k = p->k, kc = p->kc, i2 = 2.0f * p->inc, da = p->da, gl = p->gl, gr = p->gr, lo = b - 2.0f;
     float u = b - 2.0f * p->ph, c1 = p->c1, c2 = p->c2, a = p->a;
     uint32_t j;
-    if (q) {
-        const float qb = q->b, qk = q->k, qc = q->kc, qi = 2.0f * q->inc, qd = q->da, ql = q->gl, qr = q->gr;
-        const float qo = qb - 2.0f;
-        float w = qb - 2.0f * q->ph, d1 = q->c1, d2 = q->c2, e = q->a;
-        for (j = 0; j < n; j++) {
-            const float x = fm_minf(1.0f + u, k * u), y = fm_minf(1.0f + w, qk * w);   /* (the two lines meet at b) */
-            c1 += kc * (x - c1);
-            d1 += qc * (y - d1);
-            c2 += kc * (c1 - c2);
-            d2 += qc * (d1 - d2);
-            a += da;
-            e += qd;
-            u -= i2;
-            w -= qi;
-            u += u <= lo ? 2.0f : 0.0f;
-            w += w <= qo ? 2.0f : 0.0f;
-            ol[j] += gl * (a * c2) + ql * (e * d2);
-            orr[j] += gr * (a * c2) + qr * (e * d2);
-        }
-        q->v->fb0 = fm_flush(d1);
-        q->v->fb1 = fm_flush(d2);
-        q->v->ph = fm_clampf(0.5f * (qb - w), 0.0f, 0.99999994f);
-    } else
-        for (j = 0; j < n; j++) {
-            const float x = fm_minf(1.0f + u, k * u);
-            c1 += kc * (x - c1);
-            c2 += kc * (c1 - c2);
-            a += da;
-            u -= i2;
-            u += u <= lo ? 2.0f : 0.0f;
-            ol[j] += gl * (a * c2);
-            orr[j] += gr * (a * c2);
-        }
+    for (j = 0; j < n; j++) {
+        const float x = fm_minf(1.0f + u, k * u);   /* (the two lines meet at b) */
+        c1 += kc * (x - c1);
+        c2 += kc * (c1 - c2);
+        a += da;
+        u -= i2;
+        u += u <= lo ? 2.0f : 0.0f;
+        ol[j] += gl * (a * c2);
+        orr[j] += gr * (a * c2);
+    }
     p->v->fb0 = fm_flush(c1);
     p->v->fb1 = fm_flush(c2);
     p->v->ph = fm_clampf(0.5f * (b - u), 0.0f, 0.99999994f);
@@ -4214,8 +4213,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
             float za = 0.0f, zk = 0.0f, zt = 0.0f, sl = 0.0f, sr = 0.0f;   /* (Bowed) the section's air, rosin,
                                                  * steady rosin; its steady noise's sides, */
             float sg[2][4] = {{0.0f}};          /* ... its noise in the slips: each slip's rosin, air on each side */
-            int pn = 0, pend = 0;               /* ... its players so far; one steady, waiting for another (pp) */
-            pvb_t pp;
+            int pn = 0;                         /* ... its players so far */
             if (g) {
                 /* the noise, as the bow's force has it (one source, as its players' own would sum; the sections'
                  * the same, each in its own players' slips):
@@ -4510,22 +4508,47 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         v->xm1 += kx * (1.0f - v->xm1);
                         v->xm2 += kx * (v->xm1 - v->xm2);
                         dm = (v->xm2 - m0) * inv;
-                        for (j = j0; j < je; j++) {
-                            const float ps = ph + b >= 1.0f ? ph + b - 1.0f : ph + b;
-                            const float u = b - 2.0f * ph, us = b - 2.0f * ps;
-                            const float x1 = fm_minf(1.0f + u, k * u), xs = fm_minf(1.0f + us, k * us);
-                            const float p2 = ph >= 0.5f ? 2.0f * ph - 1.0f : 2.0f * ph;
-                            const float q2 = ps >= 0.5f ? 2.0f * ps - 1.0f : 2.0f * ps;
-                            const float u2 = b2 - 2.0f * p2, uq = b2 - 2.0f * q2;
-                            const float x2 = fm_minf(1.0f + u2, k2 * u2), xq = fm_minf(1.0f + uq, k2 * uq);
-                            const float xa = (1.0f - m) * x1 + m * xs, xb = (1.0f - m) * x2 + m * xq;
-                            c1 += kc * ((1.0f - 0.5f * ru) * xa + 0.5f * ru * xb - c1);
-                            c2 += kc * (c1 - c2);
-                            a += da;
-                            m += dm;
-                            ph = advance(ph, inc);
-                            ol[j - j0] += gl * (a * c2);
-                            orr[j - j0] += gr * (a * c2);
+                        if (ru > 0.01f) {
+                            const float lo = b - 2.0f, lo2 = b2 - 2.0f, i2 = 2.0f * inc, i4 = 4.0f * inc;
+                            const float bb = 2.0f * b, b4 = 4.0f * b;   /* (the mirrored motion: ph + b, its u) */
+                            const float w2 = 0.5f * ru;
+                            float u = b - 2.0f * ph, u2 = b2 - 2.0f * (ph >= 0.5f ? 2.0f * ph - 1.0f : 2.0f * ph);
+                            for (j = j0; j < je; j++) {
+                                float us = u - bb, uq = u2 - b4;
+                                us += us <= lo ? 2.0f : 0.0f;
+                                uq += uq <= lo2 ? 2.0f : 0.0f;
+                                const float x1 = fm_minf(1.0f + u, k * u), xs = fm_minf(1.0f + us, k * us);
+                                const float x2 = fm_minf(1.0f + u2, k2 * u2), xq = fm_minf(1.0f + uq, k2 * uq);
+                                const float xa = x1 + m * (xs - x1), xb = x2 + m * (xq - x2);
+                                c1 += kc * (xa + w2 * (xb - xa) - c1);
+                                c2 += kc * (c1 - c2);
+                                a += da;
+                                m += dm;
+                                u -= i2;
+                                u2 -= i4;
+                                u += u <= lo ? 2.0f : 0.0f;
+                                u2 += u2 <= lo2 ? 2.0f : 0.0f;
+                                ol[j - j0] += gl * (a * c2);
+                                orr[j - j0] += gr * (a * c2);
+                            }
+                            ph = fm_clampf(0.5f * (b - u), 0.0f, 0.99999994f);
+                        } else {
+                            const float lo = b - 2.0f, i2 = 2.0f * inc, bb = 2.0f * b;
+                            float u = b - 2.0f * ph;
+                            for (j = j0; j < je; j++) {
+                                float us = u - bb;
+                                us += us <= lo ? 2.0f : 0.0f;
+                                const float x1 = fm_minf(1.0f + u, k * u), xs = fm_minf(1.0f + us, k * us);
+                                c1 += kc * (x1 + m * (xs - x1) - c1);
+                                c2 += kc * (c1 - c2);
+                                a += da;
+                                m += dm;
+                                u -= i2;
+                                u += u <= lo ? 2.0f : 0.0f;
+                                ol[j - j0] += gl * (a * c2);
+                                orr[j - j0] += gr * (a * c2);
+                            }
+                            ph = fm_clampf(0.5f * (b - u), 0.0f, 0.99999994f);
                         }
                         if (v->xm2 > 0.998f) {      /* (over: the phase on, the crossfade done) */
                             ph += b;
@@ -4534,26 +4557,25 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         }
                     } else if (ru > 0.01f) {        /* irregular slipping: an extra slip a period */
                         const float b2 = fm_minf(2.0f * b, 0.5f), k2 = (b2 - 1.0f) / b2;
+                        const float lo = b - 2.0f, lo2 = b2 - 2.0f, i2 = 2.0f * inc, i4 = 4.0f * inc;
+                        const float w1 = 1.0f - 0.5f * ru, w2 = 0.5f * ru;
+                        float u = b - 2.0f * ph, u2 = b2 - 2.0f * (ph >= 0.5f ? 2.0f * ph - 1.0f : 2.0f * ph);
                         for (j = j0; j < je; j++) {
-                            const float u = b - 2.0f * ph, x1 = fm_minf(1.0f + u, k * u);
-                            const float p2 = ph >= 0.5f ? 2.0f * ph - 1.0f : 2.0f * ph;
-                            const float u2 = b2 - 2.0f * p2, x2 = fm_minf(1.0f + u2, k2 * u2);
-                            c1 += kc * ((1.0f - 0.5f * ru) * x1 + 0.5f * ru * x2 - c1);
+                            const float x1 = fm_minf(1.0f + u, k * u), x2 = fm_minf(1.0f + u2, k2 * u2);
+                            c1 += kc * (w1 * x1 + w2 * x2 - c1);
                             c2 += kc * (c1 - c2);
                             a += da;
-                            ph = advance(ph, inc);
+                            u -= i2;
+                            u2 -= i4;
+                            u += u <= lo ? 2.0f : 0.0f;
+                            u2 += u2 <= lo2 ? 2.0f : 0.0f;
                             ol[j - j0] += gl * (a * c2);
                             orr[j - j0] += gr * (a * c2);
                         }
-                    } else if (!pend) {             /* steady: two players at a time (pvb_two), this one waiting */
-                        const pvb_t q = {v, ph, inc, b, k, kc, c1, c2, a, da, gl, gr};
-                        pp = q;
-                        pend = 1;
-                        continue;
+                        ph = fm_clampf(0.5f * (b - u), 0.0f, 0.99999994f);
                     } else {
                         const pvb_t q = {v, ph, inc, b, k, kc, c1, c2, a, da, gl, gr};
-                        pvb_two(&pp, &q, ol, orr, je - j0);
-                        pend = 0;
+                        pvb_one(&q, ol, orr, je - j0);  /* (steady) */
                         continue;
                     }
                     v->fb0 = fm_flush(c1);
@@ -4568,8 +4590,6 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                     }
                 v->ph = ph;
             }
-            if (pend)                           /* (the last steady player, alone) */
-                pvb_two(&pp, 0, ol, orr, je - j0);
             if (g) {
                 {                               /* the noise in the slips; the steady (under 0.4). Each section
                                                  * reads the step's noise from its own place (a quarter of the step
