@@ -159,7 +159,7 @@ static const char *const PRESET_NAME[] = {"DETTIFOSS", "WIDE", "FELT", "SIBYL", 
 _Static_assert(sizeof PRESET_NAME / sizeof PRESET_NAME[0] == NPRESETS, "a name for each Preset");
 /* the pad Thickness brings in under a chord and the lead's sound, a Preset's (drone.h's DR_PAD_KINDS and
  * DR_LEAD_KINDS; fixed for now, not saved: a sound recalled from a bank keeps the one before) */
-static const uint8_t PRESET_PAD[] = {3, 0, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t PRESET_PAD[] = {4, 0, 2, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t PRESET_LEAD[] = {0, 0, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 _Static_assert(sizeof PRESET_PAD == NPRESETS && sizeof PRESET_LEAD == NPRESETS, "a pad and a lead for each Preset");
 int preset_pad(int bank, int n)

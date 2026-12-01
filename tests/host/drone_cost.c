@@ -136,6 +136,7 @@ static const char *const names[] = {
     "the same, the arp in sixteenths, its tails at their longest",
     "a pad's change every 0.25 s, Thickness 100, Wide saws",
     "the same, Strings (feedback FM, players moving, the body)",
+    "the same, Bowed (24 bowed players, four section bodies)",
 };
 #define NCASES ((int)(sizeof names / sizeof names[0]))
 
@@ -213,10 +214,11 @@ static void setup(int c)
         break;
     }
     case 15:
-    case 16:                                                        /* Thickness's pad at its fullest, both halves
+    case 16:
+    case 17:                                                        /* Thickness's pad at its fullest, both halves
                                                                      * sounding through each change (pad_render) */
         drone(1, 2, 2);
-        dr_pad_kind(c == 15 ? 1 : 3);
+        dr_pad_kind(c == 15 ? 1 : c == 16 ? 3 : 4);
         dr_set(P_THICK, 100);
         dr_chord(0, 4500, 700, 1);
         dr_chord(1, 6000, 400, 1);
@@ -225,7 +227,7 @@ static void setup(int c)
     }
 }
 
-static void pad_render(int32_t *out, uint32_t n, uint32_t gain)   /* cases 11, 12, 15, 16: a new chord every 43 blocks */
+static void pad_render(int32_t *out, uint32_t n, uint32_t gain)   /* cases 11, 12, 15-17: a new chord every 43 blocks */
 {
     static uint32_t b;
     if (++b % 43u == 0) {
