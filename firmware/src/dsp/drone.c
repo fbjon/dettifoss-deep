@@ -673,8 +673,9 @@ void dr_param_text(int i, int v, char *b)
 /* -------------------------------------------------------------- commands --- */
 enum { C_SET, C_PLAY, C_VOICE, C_PANIC, C_SLIDE, C_LFO_RESET, C_PSLIDE, C_SEED, C_DUCK, C_GEST, C_CHORD, C_CHORD_GO, C_LEAD, C_PAD, C_ARP, C_MIX };
 /* a load (boot, project_apply) posts every value at once, before the render drains any: the queue holds
- * them all (at 64 the last values of a saved sound were dropped at start-up, the macros among them) */
-#define QN 128u
+ * them all (at 64 the last values of a saved sound were dropped at start-up, the macros among them; at 128 a test
+ * setting the pad's 48 voices lost a third of them) */
+#define QN 256u
 typedef char qn_holds_a_load[DR_NPARAMS + 16 <= QN ? 1 : -1];
 static uint32_t q[QN];
 static volatile uint32_t q_w, q_r;
