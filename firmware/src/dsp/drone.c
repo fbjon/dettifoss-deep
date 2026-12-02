@@ -87,6 +87,8 @@ static const dr_param_t PARAMS[DR_NPARAMS] = {
     {"Sub wave", 0, DR_NSUBW - 1, DR_SUBW_SQUARE}, {"Sub wave", 0, DR_NSUBW - 1, DR_SUBW_SQUARE},
     {"Tuning", 0, DR_NTUNING - 1, DR_TUN_12},
     {"Sync", 0, 1, 1},
+    {"Delay", 0, 200, 100}, {"Reverb", 0, 200, 100}, {"Delay", 0, 200, 100}, {"Reverb", 0, 200, 100},
+    {"Delay", 0, 200, 100}, {"Reverb", 0, 200, 100},
 };
 const char *const DR_REV_NAME[DR_NREV] = {"Room", "Hall", "Cathedral", "Chorus hall", "Shimmer"};
 const char *const DR_DIV_NAME[DR_NDIV] = {"32 bars", "16 bars", "8 bars", "4 bars", "2 bars", "1 bar", "1/2", "1/4"};
@@ -647,6 +649,11 @@ void dr_param_text(int i, int v, char *b)
                 b++;
             copy_s(b, "Hz");
         }
+    } else if (i >= P_PAD_DLY && i <= P_ARP_REV) {   /* "100%" */
+        itoa_s(v, b);
+        while (*b)
+            b++;
+        copy_s(b, "%");
     } else if (i >= P_PAD_ATT && i <= P_PAD_GLIDE) {   /* "Snap" (its time), "x0.50", "x2.83" */
         if (!v)
             copy_s(b, "Snap");
@@ -2755,6 +2762,10 @@ static float depth_amt(int d)
     return x * fm_fabsf(x);
 }
 
+/* THE PARTS' SENDS: the pad path's sound into the delay and the reverb beyond what the drones' mix sends (mono), set
+ * by the core that renders it; the effects add them while fx_snd says (this block's pad path in, a send off 100 %) */
+static float snd_d[BLK] __attribute__((aligned(32))), snd_r[BLK] __attribute__((aligned(32)));
+static uint8_t fx_snd;
 #include "drone_fx.c"                    /* the effects: they use the LFO, sat() and depth_amt() above */
 
 /* the X-WAVE: wave wi blended with the next by wf (0..1) */
@@ -4654,6 +4665,24 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
 }
 
 static uint8_t pad_voices = 1;                   /* the voices too (0: the lead alone, as hand() -1 asks) */
+/* each part's sends over the drones' (the send - 1: 0 none to add), set before the hand-over: pad, arp, lead in the order
+ * they're rendered, delay then reverb; snd_on: any not 0 */
+static float snd_k[2][3];
+static uint8_t snd_on;
+static void snd_part(int i)                      /* the part i just added to the pad path: the sum so far's mid, at
+                                                  * its sends less the next part's (so each adds only its own) */
+{
+    const float kd = snd_k[0][i] - (i < 2 ? snd_k[0][i + 1] : 0.0f), kr = snd_k[1][i] - (i < 2 ? snd_k[1][i + 1] : 0.0f);
+    uint32_t j;
+    if (!i)
+        for (j = 0; j < pad_k; j++)
+            snd_d[j] = snd_r[j] = 0.0f;
+    for (j = 0; j < pad_k; j++) {
+        const float m = 0.5f * (padl[j] + padr[j]);
+        snd_d[j] += m * kd;
+        snd_r[j] += m * kr;
+    }
+}
 void dr_pad_run(void)
 {
     uint32_t j;
@@ -4661,9 +4690,15 @@ void dr_pad_run(void)
         padl[j] = padr[j] = 0.0f;
     if (pad_voices)
         pv_run(pad_k);
+    if (snd_on)
+        snd_part(0);
     if (ar.play || ar.live)
         arp_run(pad_k);
+    if (snd_on)
+        snd_part(1);
     lead_run(pad_k);                             /* the lead after the pad's filter: its own two */
+    if (snd_on)
+        snd_part(2);
 }
 
 /* the pad's filter follows the live macros (here, before the hand-over: a block's lag, under its 30 ms glide): DARK
@@ -4752,8 +4787,16 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
         }
         mds = (mx[MX_DRONES] - md) * (1.0f / (float)k);
         if (ld.gate || ld.amp > 0.0f || pv.live || (ar.on && ch_on) || ar.live) {
+            static const uint8_t SP[2][3] = {{P_PAD_DLY, P_ARP_DLY, P_LEAD_DLY}, {P_PAD_REV, P_ARP_REV, P_LEAD_REV}};
+            int s, i;
             pad_k = k;
             pad_follow();
+            snd_on = 0;
+            for (s = 0; s < 2; s++)
+                for (i = 0; i < 3; i++) {
+                    snd_k[s][i] = pfs[SP[s][i]] * 0.01f - 1.0f;
+                    snd_on |= (uint8_t)(snd_k[s][i] != 0.0f);
+                }
             pad = pad_hand ? pad_hand() : 0;
             pad_voices = pad >= 0;
             pad = pad == 1 ? 2 : 1;              /* 2 elsewhere, 1 here */
@@ -4815,6 +4858,7 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
                 mixl[j] += padl[j];
                 mixr[j] += padr[j];
             }
+        fx_snd = (uint8_t)(pad && snd_on);
         /* the effects, after the fade: the tails ring on when stopped. Stopped, and silent (below -120 dB)
          * for longer than the delay's line (743 ms: an echo still in it would have come out by then), they
          * rest until PLAY */

@@ -172,6 +172,11 @@ enum {
                                      * 2026-10-30; a sound's since 2026-11-08, ledger 3): 0 12-tone .. the 22 shrutis */
     P_CLK_SYNC,                     /* follow a MIDI clock (1, as since v0.3's step 3) or not (0: the clock ignored, its
                                      * tempo forgotten); a room setting (v0.3, Evan 2026-11-01, ledger item 5) */
+    /* THE PARTS' SENDS (PROJ_FORMAT 47): how much of the pad, the lead and the arp goes into the delay and into the
+     * reverb, 0..200 % of what the drones send (100, as before); their dry sound as the drones' */
+    P_PAD_DLY, P_PAD_REV,
+    P_LEAD_DLY, P_LEAD_REV,
+    P_ARP_DLY, P_ARP_REV,
     DR_NPARAMS
 };
 

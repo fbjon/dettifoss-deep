@@ -871,10 +871,10 @@ static const gpage_t GPAGE[] = {
     {J_LFO, PT_ALL, V_LFO2, "MODS", {0}, {0}},
     {J_LFO, PT_ALL, V_MOVES, "MOVES", {0}, {0}},
     /* FX: each part's sends, then the delay and reverb they share */
-    {J_FX, PT_DRONE, V_GRID, 0, {NA, NA, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
-    {J_FX, PT_PAD, V_GRID, 0, {NA, NA, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
-    {J_FX, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
-    {J_FX, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
+    {J_FX, PT_DRONE, V_GRID, 0, {P_DLY_MIX, P_REV_MIX, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
+    {J_FX, PT_PAD, V_GRID, 0, {P_PAD_DLY, P_PAD_REV, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
+    {J_FX, PT_LEAD, V_GRID, 0, {P_LEAD_DLY, P_LEAD_REV, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
+    {J_FX, PT_ARP, V_GRID, 0, {P_ARP_DLY, P_ARP_REV, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
     {J_FX, PT_ALL, V_FX, "SPACE", {0}, {0}},
     {J_FX, PT_ALL, V_FX2, "DETAILS", {0}, {0}},
 };
