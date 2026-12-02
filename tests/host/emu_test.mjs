@@ -21,10 +21,11 @@ for (let i = 0; i < 1200; i++) {                     // 128 frames a call: ~3.5 
     else peak = Math.max(peak, Math.abs(v));
   }
 }
-// the black keys' names follow the page: the LFO layer on the LFO pages (the page's labels read web_keys_lfo)
-const tap = (bit) => { ex.web_buttons(1 << bit); for (let i = 0; i < 10; i++) ex.web_render(128); ex.web_buttons(0); for (let i = 0; i < 60; i++) ex.web_render(128); };
-const LFO = 3, HOME = 6, before = ex.web_keys_lfo();
-tap(LFO); const onLfo = ex.web_keys_lfo();
-tap(HOME); const back = ex.web_keys_lfo();
+// the black keys' names follow the page: the LFO layer on the LFO pages (the page's labels read web_keys_lfo); Niagara
+// Drift's pages (SEL + HOME), where LFO is still its page button (from the Live page it opens the grid's LFO · DRONE)
+const tap = (bits) => { ex.web_buttons(bits); for (let i = 0; i < 10; i++) ex.web_render(128); ex.web_buttons(0); for (let i = 0; i < 60; i++) ex.web_render(128); };
+const SEL = 1, LFO = 3, HOME = 6, before = ex.web_keys_lfo();
+tap(1 << SEL | 1 << HOME); tap(1 << LFO); const onLfo = ex.web_keys_lfo();
+tap(1 << HOME); const back = ex.web_keys_lfo();
 console.log("before PLAY", silent.toFixed(3), "after", peak.toFixed(3), "blits", ex.web_blits(), "keys' LFO layer", before, onLfo, back);
 process.exit(silent === 0 && peak > 0.05 && peak < 1 && ex.web_blits() > 10 && !before && onLfo && !back ? 0 : 1);

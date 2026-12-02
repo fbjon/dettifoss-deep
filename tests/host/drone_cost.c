@@ -143,6 +143,13 @@ static const char *const names[] = {
 
 static int pad_snap = DR_SNAP_PAD;                                 /* (pad_render) the changes' Snap */
 
+static void sends_on(void)                                          /* the parts' sends off 100 % (the send buses run) */
+{
+    int p;
+    for (p = P_PAD_DLY; p <= P_ARP_REV; p++)
+        dr_set(p, 150);
+}
+
 static void setup(int c)
 {
     switch (c) {
@@ -233,6 +240,8 @@ static void setup(int c)
         dr_chord_go(1, pad_snap);
         break;
     }
+    if (c >= 12)                                                    /* every case with the pad path sounding */
+        sends_on();
 }
 
 static void pad_render(int32_t *out, uint32_t n, uint32_t gain)   /* cases 11, 12, 15-18: a new chord every 43 blocks */

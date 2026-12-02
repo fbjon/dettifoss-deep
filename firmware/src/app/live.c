@@ -478,6 +478,7 @@ static void live_page_turn(int32_t e)          /* SELECT on the page */
 
 static void live_home(void)                    /* HOME: back to the Live page as it was, and on it the other */
 {
+    grid_leave();
     if (ui.view == V_LIVE && lv.page != KP_PLAY) {   /* another page: back to PLAY */
         lv.page = KP_PLAY;
         return;

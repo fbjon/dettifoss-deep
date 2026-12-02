@@ -11,7 +11,11 @@
 #define OM_VERSION "DEV"
 #endif
 #define PROJ_MAGIC 0x31504444u           /* "DDP1": Niagara Drift's "DRN1" saves, in the same sectors, aren't read */
-#define PROJ_FORMAT 45u                  /* 45: the live macros (Dark-Bright, Thickness, Motion, Space) in the
+#define PROJ_FORMAT 47u                  /* 47: the parts' delay and reverb sends, six values more a sound (46's
+                                          * read, those at 100 %);
+                                          * 46: the pad's Attack, Release and Glide in the slots of three
+                                          * gesture keys' old depths (45's read, those at 0);
+                                          * 45: the live macros (Dark-Bright, Thickness, Motion, Space) in the
                                           * slots of the gesture keys' old times (44's read, those at rest);
                                           * 44: the LFO's depth on X-Wave and the resonance, 100 their whole range
                                           * (43's read, converted to the same range);
@@ -60,6 +64,22 @@
 #define BANK_IS_PRESETS(b) ((b) == BANK_PRESETS || (b) == BANK_PRESETS2)
 #define PRESET_LOCKED 15                 /* P16, the bare sound */
 
+typedef struct {                         /* THE PLAYER'S SETTINGS on the Live pages (live.c), none of them a sound's: a
+                                         * project from before them is shorter and loads with zeros here, so "set"
+                                         * says they hold values (PLAYER_SET), else they start as the defaults */
+    uint8_t set;
+    uint8_t snap;                        /* Snap, 0..100 */
+    uint8_t mode;                        /* the chords' Keys: 0 P, 1 Q, 2 R */
+    uint8_t hold;                        /* the progression's Way: 0 REST, 1 HOLD */
+    int8_t height, spread;               /* CHORDS' Height (the top note, MIDI), Spread (semitones) */
+    int8_t oct, loct;                    /* the chords' octave, the lead's (-1 .. 1) */
+    uint8_t abpm, adiv, apat, alen;      /* the arp's Tempo, Division, Pattern, Length */
+    uint8_t lsnd;                        /* the lead's Sound: 0 the Preset's, 1 Swell, 2 Glass, 3 Reed */
+    uint8_t lglide, lvib, lpress;        /* ... its Glide (10 ms), Vibrato and Press (%) */
+    int8_t mix[4];                       /* the Mix page: the drones', pad's, lead's, arp's levels, dB over their own
+                                         * (0, so a project from before them loads as it sounded); -31 off */
+} player_t;
+
 typedef struct {
     uint32_t magic, format;
     int16_t par[DR_NPARAMS];             /* drone.h parameters */
@@ -76,21 +96,7 @@ typedef struct {
     uint8_t rsv[4];                      /* room to grow: an older, shorter project loads (zeros here) */
     uint16_t scene_used;                 /* bank A: bit n, scene n holds a sound */
     int16_t scene[NSCENES][DR_NPARAMS];  /* bank A: every parameter, recalled but for the room's settings */
-    struct {                             /* THE PLAYER'S SETTINGS on the Live pages (live.c), none of them a sound's: a
-                                          * project from before them is shorter and loads with zeros here, so "set"
-                                          * says they hold values (PLAYER_SET), else they start as the defaults */
-        uint8_t set;
-        uint8_t snap;                    /* Snap, 0..100 */
-        uint8_t mode;                    /* the chords' Keys: 0 P, 1 Q, 2 R */
-        uint8_t hold;                    /* the progression's Way: 0 REST, 1 HOLD */
-        int8_t height, spread;           /* CHORDS' Height (the top note, MIDI), Spread (semitones) */
-        int8_t oct, loct;                /* the chords' octave, the lead's (-1 .. 1) */
-        uint8_t abpm, adiv, apat, alen;  /* the arp's Tempo, Division, Pattern, Length */
-        uint8_t lsnd;                    /* the lead's Sound: 0 the Preset's, 1 Swell, 2 Glass, 3 Reed */
-        uint8_t lglide, lvib, lpress;    /* ... its Glide (10 ms), Vibrato and Press (%) */
-        int8_t mix[4];                   /* the Mix page: the drones', pad's, lead's, arp's levels, dB over their own
-                                          * (0, so a project from before them loads as it sounded); -31 off */
-    } pl;
+    player_t pl;                         /* (after the scenes: a project from before them is shorter) */
 } project_t;
 #define PLAYER_SET 3u                    /* (1: saved before the lead's, which start as the defaults; 2: before the
                                           * arp's nineteen pattern kinds) */

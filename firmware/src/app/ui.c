@@ -48,10 +48,10 @@
 /* ------------------------------------------------------------- pages --- */
 /* the pages (2026-10-10, from the review: what's played together sits together, no half-empty pages) */
 enum { V_PLAY, V_PLAY2, V_LIFE, V_TONE, V_OSC, V_SOURCE, V_LFO, V_LFO2, V_PARTNER, V_MOVES, V_SETUP, V_SETUP2,
-       V_PULSE, V_FX, V_FX2, V_LIVE, NVIEWS };
+       V_PULSE, V_FX, V_FX2, V_LIVE, V_GRID, NVIEWS };
 static const char *const VIEW_NAME[NVIEWS] = {"Drones", "Pitch", "Life", "Tone", "Osc", "Sub · Drive", "LFO sends",
                                               "Mods", "Partner", "Pitch moves", "Setup 1", "Setup 2", "Swell", "Space", "Details",
-                                              "Live"};
+                                              "Live", "Grid"};
 /* what each knob moves on each page: a drone's parameter (g 0 or 1, GP_*), a global one (g G, P_*), or
  * nothing (g NONE) */
 #define G 2
@@ -82,6 +82,7 @@ static const knob_t VIEW_KNOB[NVIEWS][4] = {
     {{G, P_DLY_REPEATS}, {G, P_DLY_MIX}, {G, P_REV_LEN}, {G, P_REV_MIX}},
     {{G, P_DLY_DRIVE}, {G, P_DLY_TIME}, {G, P_REV_DAMP}, {G, P_REV_TYPE}},
     {{G, P_DARK}, {G, P_THICK}, {G, P_MOTION}, {G, P_SPACE}},   /* LIVE (SEL + HOME, live.c): the live macros */
+    {{G, 0}, {G, 0}, {G, 0}, {G, 0}},   /* GRID: the page's own (GPAGE, knob_own) */
 };
 /* A KNOB's SECOND JOB with SEL held, on the pages that have one (its card shows both, the second "+ SEL"): the
  * choices set before playing, so a player who never finds them loses nothing. FX's KNOB 4: the delay's type, what goes
@@ -221,6 +222,11 @@ static struct {
     uint32_t sig[3];                   /* what each band shows: redrawn when it changes */
     uint32_t splash_t0;                /* the start's animation: since */
     uint8_t splash_done;
+    int8_t gjob;                       /* THE GRID: the job open (J_*), -1 not in the grid */
+    uint8_t gpart;                     /* ... the part you are on (PT_*) */
+    uint8_t gn, gi, glane[32];         /* ... the pages SELECT walks (GPAGE indices), and the one shown */
+    int8_t gfrom_job;                  /* ... a job button held: where it was (a peek goes back there) */
+    uint8_t gfrom_i, gfrom_view;
 } ui;
 static void live_keys(uint32_t keys, uint32_t ch);   /* the Live page (live.c) */
 static void live_preset(int32_t e);
@@ -351,6 +357,7 @@ static void param_set(int p, int v)
 }
 
 static void loop_note(int p, int v, uint32_t slide);  /* the motion loop notes knob moves (below) */
+static int grid_knob(int i);                           /* the grid page's knob i (below) */
 
 /* the parameter knob i moves on the page shown, or -1 (on the Drones page, KNOB 3 is the link offset while
  * PITCH LINK is on) */
@@ -359,6 +366,10 @@ static int knob_own(int i)
     knob_t k = VIEW_KNOB[ui.view][i];
     if (ui.view == V_LIVE && live_page())      /* the Live page's other pages: theirs (live.c) */
         return -1;
+    if (ui.view == V_GRID) {                   /* a grid page: its own, or none yet */
+        const int gp = grid_knob(i);
+        return gp == P_LFO_RATE && dr_ext_spb > 0.0f ? P_LFO_DIV : gp;
+    }
     if (k.g == NONE)
         return -1;
     if (k.g == G && dr_ext_spb > 0.0f)  /* on a MIDI clock (v0.3): the Swell's Rate its division, the delay's Time a note
@@ -580,7 +591,12 @@ static void knob_turn(int i, int32_t e)
 }
 
 /* ------------------------------------------------------------ switches --- */
-static const sw_t *sw_layer(void) { return ui.view == V_LFO || ui.view == V_LFO2 ? SW_LFO : SW_NORMAL; }
+static int grid_keys(void);
+static const sw_t SW_NONE[11];                         /* a grid page with no switches of its own */
+static const sw_t *sw_layer(void)
+{
+    return ui.gjob >= 0 && !grid_keys() ? SW_NONE : ui.view == V_LFO || ui.view == V_LFO2 ? SW_LFO : SW_NORMAL;
+}
 
 /* a route's wave as the key shows it: I 0 (dark), II 1 (lit), I+II 2 (lit, winking) */
 static int tap_lit(int v) { return v == DR_LFO_BOTH ? 2 : v == DR_LFO_II; }
@@ -773,9 +789,11 @@ static int page_btn(int b)                             /* the index in PAGE_BTN,
 /* a page button pressed: the page of its last shown at once (the review: Reverb, Life, Moves couldn't be peeked;
  * HOME always Drones and FX always Space, the pages played: v0.3), unless already on its pages (then the next on a
  * tap) */
+static void grid_leave(void);
 static void page_down(int b)
 {
     int i = page_btn(b);
+    grid_leave();
     ui.hold_btn = (int8_t)b;
     ui.hold_t = plat_ms();
     ui.hold_turned = 0;
@@ -804,6 +822,203 @@ static void page_up(int b)
         set_view(PAGE_BTN[i].first + (ui.view - PAGE_BTN[i].first + 1) % PAGE_BTN[i].n);
     }
     ui.hold_btn = -1;
+}
+
+/* ------------------------------------------------------------- the grid --- */
+/* THE GRID (Frej, 2026-12-01/02): every setting in one cell of parts (Drone, Pad, Lead, Arp) x jobs (EDIT, ENV, LFO,
+ * FX). A job button opens its job for the part you are on (the Live page you came from: Play and Chords the drones,
+ * Arp the arp, Lead the lead); SELECT walks the job's pages, part by part, then the pages the parts share. EDIT is
+ * the instrument: the part's own pages, then its ENV, LFO and FX. The same button again goes back where it came
+ * from; held, a peek. A knob that has no setting yet shows N/A. On a grid page the keys are the page's switches
+ * (the drones' pages: Niagara Drift's), lit a quarter where a key has a job, blinking half to full where one is on;
+ * the white keys do nothing. Niagara Drift's own pages stay behind SEL + HOME for now (and there the job buttons are
+ * still its page buttons). */
+enum { J_EDIT, J_ENV, J_LFO, J_FX, NJOB };
+enum { PT_DRONE, PT_PAD, PT_LEAD, PT_ARP, PT_ALL, NPART };
+#define NA (-1)
+#define KP_ARP_PAGE 2                  /* live.c's KP_ARP, KP_LEAD: the Live page's knob pages */
+#define KP_LEAD_PAGE 3
+typedef struct {
+    uint8_t job, part, view;           /* view: V_GRID (the knobs below), or a Niagara Drift page shown as it is */
+    const char *name;                  /* the header's, after the job: "DRONE", "OSC" */
+    int16_t k[4];                      /* V_GRID: each knob's parameter, NA none yet */
+    const char *lab[4];                /* ... and its name (a setting not built yet: the plan's) */
+} gpage_t;
+static const gpage_t GPAGE[] = {
+    /* EDIT: each part's sound (the drones': Niagara Drift's pages, two drones side by side) */
+    {J_EDIT, PT_DRONE, V_PLAY, "LEVEL", {0}, {0}},
+    {J_EDIT, PT_DRONE, V_PLAY2, "PITCH", {0}, {0}},
+    {J_EDIT, PT_DRONE, V_OSC, "OSC", {0}, {0}},
+    {J_EDIT, PT_DRONE, V_SOURCE, "SUB", {0}, {0}},
+    {J_EDIT, PT_DRONE, V_TONE, "TONE", {0}, {0}},
+    {J_EDIT, PT_DRONE, V_LIFE, "LIFE", {0}, {0}},
+    {J_EDIT, PT_DRONE, V_PARTNER, "PARTNER", {0}, {0}},
+    {J_EDIT, PT_PAD, V_GRID, 0, {NA, NA, NA, NA}, {"Ensemble", "Air", "Tone", "Body"}},
+    {J_EDIT, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Sound", "Detune", "Cutoff", "Reso"}},
+    {J_EDIT, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Wave", "Bright", "Register", "Triad"}},
+    /* ENV: the critical four, the same knob for the same job on every part */
+    {J_ENV, PT_DRONE, V_GRID, 0, {NA, NA, P_GLIDE, NA}, {"Attack", "Release", "Glide", "Snap"}},
+    {J_ENV, PT_DRONE, V_PULSE, "SWELL", {0}, {0}},
+    {J_ENV, PT_PAD, V_GRID, 0, {P_PAD_ATT, P_PAD_REL, P_PAD_GLIDE, NA}, {"Attack", "Release", "Glide", "Shape"}},
+    {J_ENV, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Attack", "Release", "Glide", "Press"}},
+    {J_ENV, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Attack", "Length", "Glide", "Pluck"}},
+    /* LFO: the parts', then the LFOs the drones share (Niagara Drift's) */
+    {J_LFO, PT_DRONE, V_GRID, 0, {P_DRIFT, P_LFO_RATE, P_WANDER, NA}, {"Drift", "Rate", "Wander", "Filter"}},
+    {J_LFO, PT_PAD, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
+    {J_LFO, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
+    {J_LFO, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
+    {J_LFO, PT_ALL, V_LFO, "SENDS", {0}, {0}},
+    {J_LFO, PT_ALL, V_LFO2, "MODS", {0}, {0}},
+    {J_LFO, PT_ALL, V_MOVES, "MOVES", {0}, {0}},
+    /* FX: each part's sends, then the delay and reverb they share */
+    {J_FX, PT_DRONE, V_GRID, 0, {P_DLY_MIX, P_REV_MIX, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
+    {J_FX, PT_PAD, V_GRID, 0, {P_PAD_DLY, P_PAD_REV, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
+    {J_FX, PT_LEAD, V_GRID, 0, {P_LEAD_DLY, P_LEAD_REV, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
+    {J_FX, PT_ARP, V_GRID, 0, {P_ARP_DLY, P_ARP_REV, NA, NA}, {"Delay", "Reverb", "Width", "Low cut"}},
+    {J_FX, PT_ALL, V_FX, "SPACE", {0}, {0}},
+    {J_FX, PT_ALL, V_FX2, "DETAILS", {0}, {0}},
+};
+#define NGPAGE ((int)(sizeof GPAGE / sizeof GPAGE[0]))
+static const char *const JOB_NAME[NJOB] = {"EDIT", "ENV", "LFO", "FX"};
+static const uint8_t JOB_BTN[NJOB] = {B_EDIT, B_ENV, B_LFO, B_FX};
+
+static int grid_job_of(int b)                          /* a job button's job, or -1 */
+{
+    int j;
+    for (j = 0; j < NJOB; j++)
+        if (JOB_BTN[j] == b)
+            return j;
+    return -1;
+}
+static const gpage_t *grid_page(void) { return ui.gjob >= 0 && ui.gi < ui.gn ? &GPAGE[ui.glane[ui.gi]] : 0; }
+static int grid_knob(int i)
+{
+    const gpage_t *g = grid_page();
+    return g && g->view == V_GRID ? g->k[i] : -1;
+}
+static void grid_add(int job, int part)                /* the job's pages of the part, in order */
+{
+    int i;
+    for (i = 0; i < NGPAGE && ui.gn < sizeof ui.glane; i++)
+        if (GPAGE[i].job == job && GPAGE[i].part == part)
+            ui.glane[ui.gn++] = (uint8_t)i;
+}
+static void grid_show(void)
+{
+    const gpage_t *g = grid_page();
+    if (!g)
+        return;
+    if (g->part != PT_ALL)
+        ui.gpart = g->part;
+    set_view(g->view);
+}
+static void grid_open(int job)                         /* the job for the part you are on, its first page */
+{
+    int p;
+    ui.gn = 0;
+    if (job == J_EDIT) {                               /* the instrument: the part's own, then its ENV, LFO, FX */
+        for (p = J_EDIT; p < NJOB; p++)
+            grid_add(p, ui.gpart);
+    } else {                                           /* the job: every part's, then the shared */
+        for (p = 0; p < NPART; p++)
+            grid_add(job, p);
+    }
+    ui.gjob = (int8_t)job;
+    for (ui.gi = 0; ui.gi + 1 < ui.gn && GPAGE[ui.glane[ui.gi]].part != ui.gpart; ui.gi++)
+        ;
+    grid_show();
+}
+static void grid_leave(void) { ui.gjob = -1; }
+static void grid_turn(int32_t e)                       /* SELECT on a grid page: the next page or the one before */
+{
+    int i = (int)ui.gi + (e > 0 ? 1 : -1);
+    if (i < 0 || i >= ui.gn)
+        return;
+    ui.gi = (uint8_t)i;
+    grid_show();
+}
+static int grid_part_from_live(void)                   /* the part the Live page you came from plays */
+{
+    const int lp = live_page();
+    return lp == KP_ARP_PAGE ? PT_ARP : lp == KP_LEAD_PAGE ? PT_LEAD : PT_DRONE;
+}
+/* a job button pressed: from the Live page or a grid page, the grid; the same job again, back where it came from.
+ * On Niagara Drift's pages (SEL + HOME), still its page buttons */
+static int grid_down(int b)
+{
+    const int job = grid_job_of(b);
+    if (job < 0 || (ui.view != V_LIVE && ui.gjob < 0))
+        return 0;
+    ui.hold_btn = (int8_t)b;
+    ui.hold_t = plat_ms();
+    ui.hold_turned = 0;
+    ui.gfrom_job = ui.gjob;
+    ui.gfrom_i = ui.gi;
+    ui.gfrom_view = ui.view;
+    ui.hold_cycle = (uint8_t)(ui.gjob == job);         /* (already there: the let-go goes back) */
+    if (ui.view == V_LIVE)
+        ui.gpart = (uint8_t)grid_part_from_live();
+    if (ui.gjob != job)
+        grid_open(job);
+    return 1;
+}
+static void grid_back(void)                            /* where the button was pressed from */
+{
+    if (ui.gfrom_job < 0) {
+        grid_leave();
+        set_view(V_LIVE);
+        return;
+    }
+    if (ui.gfrom_job != ui.gjob)
+        grid_open(ui.gfrom_job);
+    ui.gi = ui.gfrom_i < ui.gn ? ui.gfrom_i : 0;
+    grid_show();
+}
+static int grid_up(int b)
+{
+    int peek;
+    if (grid_job_of(b) < 0 || ui.hold_btn != b || (ui.gjob < 0 && ui.view != V_LIVE))
+        return 0;
+    peek = ui.hold_turned || plat_ms() - ui.hold_t >= HOLD_MS;
+    ui.hold_btn = -1;
+    if (peek ? !ui.hold_cycle : ui.hold_cycle) {       /* a peek let go, or a tap on the job you were in: back */
+        ui.gfrom_job = ui.hold_cycle ? -1 : ui.gfrom_job;
+        grid_back();
+    }
+    return 1;
+}
+static int grid_keys(void)                             /* the black keys on a grid page: Niagara Drift's switches on
+                                                        * the drones' pages and the LFOs they share, none elsewhere */
+{
+    const gpage_t *g = grid_page();
+    return !g || g->part == PT_DRONE || g->part == PT_ALL;
+}
+static void grid_name(char *t)                         /* the header: the job's lane "ENV · PAD", "LFO · SENDS"; EDIT's
+                                                        * the part's, "DRONE · OSC", "PAD · ENV", "PAD" */
+{
+    static const char *const PART_NAME[NPART] = {"DRONE", "PAD", "LEAD", "ARP", ""};
+    const gpage_t *g = grid_page();
+    char *q = t;
+    if (!g) {
+        *t = 0;
+        return;
+    }
+    if (ui.gjob == J_EDIT) {
+        q = scopy(q, PART_NAME[g->part]);
+        if (g->name || g->job != J_EDIT) {
+            q = scopy(q, " · ");
+            scopy(q, g->name ? g->name : JOB_NAME[g->job]);
+        }
+        return;
+    }
+    q = scopy(q, JOB_NAME[g->job]);
+    q = scopy(q, " · ");
+    scopy(q, g->name ? g->name : PART_NAME[g->part]);
+}
+static const char *grid_label(int i)
+{
+    const gpage_t *g = grid_page();
+    return g && g->view == V_GRID ? g->lab[i] : "";
 }
 
 static float morph_ms(void) { return 1000.0f * dr_time_s(P_MORPH, proj.par[P_MORPH]); }
@@ -1962,6 +2177,8 @@ static void input(void)
                 ui.btn_used &= ~m;
             else if (!(ui.btn_used & m))
                 live_arp();
+        } else if ((btn & m) ? grid_down((int)i) : grid_up((int)i)) {   /* the job buttons: the grid */
+            ui.btn_used |= m;
         } else if (page_btn((int)i) >= 0) {            /* page buttons: on the press and the release */
             if (btn & m)
                 page_down((int)i);
@@ -2055,7 +2272,7 @@ static void input(void)
             save_dn = 0;
         }
     }
-    for (i = 0; i < NPLAY && ui.view != V_LIVE; i++) {   /* the white keys 1-8: scenes (SAVE held: store) */
+    for (i = 0; i < NPLAY && ui.view != V_LIVE && ui.gjob < 0; i++) {   /* (the grid: none) */   /* the white keys 1-8: scenes (SAVE held: store) */
         if ((ch & keys) >> WHITE_K[i] & 1u) {
             if (btn >> B_SAVE & 1u) {
                 ui.btn_used |= 1u << B_SAVE;           /* SAVE let go: not a plain save */
@@ -2079,7 +2296,7 @@ static void input(void)
                 scene_back();
         }
     }
-    for (i = NPLAY; i < NWHITE && ui.view != V_LIVE; i++) {   /* the eight gesture keys, G4 .. G5 */
+    for (i = NPLAY; i < NWHITE && ui.view != V_LIVE && ui.gjob < 0; i++) {   /* the eight gesture keys, G4 .. G5 */
         const int g = i < NSCENES ? G_PRESS + (int)(i - NPLAY) : (int)(i - NSCENES);   /* keys 9-12: the pressure
                                                                                           * gestures (v0.3) */
         if (!((ch & keys) >> WHITE_K[i] & 1u))
@@ -2103,7 +2320,7 @@ static void input(void)
             gesture_down(g);                           /* the gestures (v0.2, v0.3) */
         }
     }
-    for (i = NPLAY; i < NWHITE && ui.view != V_LIVE; i++)   /* ... and let go (one that picked a bank: nothing) */
+    for (i = NPLAY; i < NWHITE && ui.view != V_LIVE && ui.gjob < 0; i++)   /* ... and let go (one that picked a bank: nothing) */
         if ((ch & ~keys) >> WHITE_K[i] & 1u)
             gesture_up(i < NSCENES ? G_PRESS + (int)(i - NPLAY) : (int)(i - NSCENES));
     if (btn || keys || ch)
@@ -2116,6 +2333,8 @@ static void input(void)
 #endif
     if ((e = plat_enc(EN_SELECT)) != 0 && ui.view == V_LIVE)   /* SELECT: on the Live page its knobs' pages; */
         live_page_turn(e);
+    else if (e && ui.gjob >= 0)                      /* ... in the grid the job's pages; */
+        grid_turn(e);
     else if (e)                                      /* else the LFO rate */
         global_turn(EN_SELECT, dr_ext_spb > 0.0f ? P_LFO_DIV : P_LFO_RATE, dr_ext_spb > 0.0f ? "LFO CYCLE" : "LFO RATE", e);
     if ((e = plat_enc(EN_ALGO)) != 0 && ui.view == V_LIVE)   /* ALGORITHM: on the Live page Motion speed (the LFO
@@ -2446,9 +2665,11 @@ static void leds(void)
     const uint32_t now = plat_ms();
     const int still = !ui.playing && dr_fade <= 0.0f;    /* stopped: nothing moves but PLAY */
     uint32_t i;
-    for (i = 0; i < NPAGE_BTN; i++)                  /* the button of the page shown */
+    for (i = 0; i < NPAGE_BTN && ui.gjob < 0; i++)   /* the button of the page shown (the grid: its job's) */
         if (on_pages((int)i))
             b[PAGE_BTN[i].btn] = 255;
+    if (ui.gjob >= 0)
+        b[JOB_BTN[ui.gjob]] = 255;
     if (ui.playing)
         b[B_PLAY] = 255;
     else                                               /* stopped: PLAY breathes, the one thing to press (the header
@@ -2494,6 +2715,9 @@ static void leds(void)
         if (sw_layer()[i].s == S_LFORESET && (ui.keys >> BLACK_K[i] & 1u))
             v = 2;
         k[BLACK_K[i]] = v == 1 ? LED_DIM : v == 2 || (v == 3 && blink(1000u)) ? 255 : 0;
+        if (ui.gjob >= 0 && sw_layer()[i].s != S_NONE)   /* the grid (Frej, 2026-12-02): a key with a job a quarter,
+                                                        * one that's on blinking half to full */
+            k[BLACK_K[i]] = v ? (blink(600u) ? 255 : 128) : LED_DIM;
     }
     for (i = 0; i < NPLAY; i++)                      /* the scene keys: the bank's slots that hold a scene; the */
         if (scene_has(proj.bank, (int)i) &&            /* one the sound is, blinking slowly */
@@ -2526,6 +2750,9 @@ static void leds(void)
     if (ui.view == V_LIVE)                             /* the Live page: its keys alone */
         for (i = 0; i < NKEYS; i++)
             k[i] = (uint8_t)live_led((int)i);
+    if (ui.gjob >= 0)                                  /* the grid: the white keys have no job */
+        for (i = 0; i < NWHITE; i++)
+            k[WHITE_K[i]] = 0;
     boxed_blink(b, k);
     plat_leds(b, k);
 }
@@ -2560,6 +2787,7 @@ void ui_init(void)
     ui.press = -1;
     ui.scene_at = -1;
     ui.km_key = -1;
+    ui.gjob = -1;                                      /* (not in the grid) */
     ui.view = V_LIVE;                                  /* the start: the Live page */
     ui.jack = dr_phones = (uint8_t)plat_headphones();
     ui.save_q = -2;

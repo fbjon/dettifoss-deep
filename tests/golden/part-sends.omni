@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the parts' delay and reverb sends (FX · PAD, LEAD, ARP), as much as
+# the drones' (100 %), then the pad dry into a wet reverb (delay 0 %, reverb 200 %), then into the delay alone (200 %,
+# 0 %), a chord each, stopped to hear the tails; the lead played over the last with its own sends. FX · PAD's screen.
+# Not a test of its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+kpage 1
+turn K1 80
+kpage 0
+set 87 60
+set 62 40
+set 63 50
+wait 600
+wav part-sends.wav
+tapkey 0
+wait 3000
+set 112 0
+set 113 200
+tapkey 0
+wait 3000
+set 112 200
+set 113 0
+tapkey 0
+wait 3000
+set 114 200
+set 115 0
+key 12 down
+wait 600
+key 12 up
+key 14 down
+wait 600
+key 14 up
+wait 900
+tap PLAY
+wait 4000
+wavstop
+tap FX
+wait 400
+turn SELECT 1
+wait 400
+shot part-sends.png

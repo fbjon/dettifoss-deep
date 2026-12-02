@@ -698,6 +698,7 @@ int main(int argc, char **argv)
             }
         } else if (!strcmp(cmd, "page")) {          /* page V: page V at once, in no time (the pages moved in v0.3:
                                                     * the scripts kept their timing, sample for sample) */
+            grid_leave();
             set_view(atoi(a));
         } else if (!strcmp(cmd, "kpage")) {         /* kpage N: the Live page's knobs on page N (SELECT) at once, in
                                                     * no time (Snap moved off ALGORITHM: the scripts kept their timing) */
