@@ -507,6 +507,37 @@ static void backup_cmd(uint32_t cmd, const uint8_t *b, uint32_t n)
     }
 }
 
+/* THE FIRST CORE'S STACKS, measured (tools/fm1_stack.py): both marked at power-on, below wherever the start is running;
+ * how deep each has gone since is the part whose marks are gone. 0x78 [] -> 0x78 [8 words: the program's stack used
+ * and its size, the interrupts' used and its size, ms up, 0, 0, 0] */
+#define STK_MARK 0x57AC4B1Du
+extern char _ustack_top[];                          /* (the others: fm1_guard.h) */
+#define STK_U0 ((uint32_t *)(uintptr_t)_ustack_lo)
+#define STK_U1 ((uint32_t *)(uintptr_t)_ustack_top)
+#define STK_S0 ((uint32_t *)(uintptr_t)_sstack_lo)
+#define STK_S1 ((uint32_t *)(uintptr_t)_sstack_top)
+static void stk_mark1(uint32_t *lo, uint32_t *top)
+{
+    volatile uint32_t here;
+    uint32_t *p = (uint32_t *)(uintptr_t)&here;
+    if (p >= lo && p < top)
+        top = p - 64;                               /* (this stack is the one in use: 256 B under here stay) */
+    for (p = lo; p < top; p++)
+        *p = STK_MARK;
+}
+static void stk_mark(void)
+{
+    stk_mark1(STK_U0, STK_U1);
+    stk_mark1(STK_S0, STK_S1);
+}
+static uint32_t stk_used(const uint32_t *lo, const uint32_t *top)
+{
+    const uint32_t *p = lo;
+    while (p < top && *p == STK_MARK)
+        p++;
+    return (uint32_t)(top - p) * 4u;
+}
+
 static void dbg_service(void)
 {
     uint32_t d = ota_take();
@@ -522,6 +553,15 @@ static void dbg_service(void)
         for (i = 0; i < 32u; i++)
             b[i] = (uint8_t)(w[i / 4u] >> (8u * (i % 4u)));
         ota_send_msg(0x7C, b, sizeof b);
+    } else if (d == 7u && ota_dec[2] == 0x78) {     /* the first core's stacks (above) */
+        const uint32_t w[8] = {stk_used(STK_U0, STK_U1), (uint32_t)(STK_U1 - STK_U0) * 4u,
+                               stk_used(STK_S0, STK_S1), (uint32_t)(STK_S1 - STK_S0) * 4u,
+                               fm1_ms, 0, 0, 0};
+        uint8_t b[32];
+        uint32_t i;
+        for (i = 0; i < 32u; i++)
+            b[i] = (uint8_t)(w[i / 4u] >> (8u * (i % 4u)));
+        ota_send_msg(0x78, b, sizeof b);
     } else if (d == 7u && ota_dec[2] == 0x7E) {
         const uint32_t w[8] = {om_dbg.cpu_q8, om_dbg.max_us, HALF_FRAMES * 1000000u / FS, om_dbg.late,
                                om_dbg.halves, om_dbg.nested, om_dbg.boots, om_dbg.last_us};
@@ -706,6 +746,7 @@ void fm1_cstart(void)
 {
     uint32_t *s, *d, p3, src, wdt, rails, tries;
     fm1_cpu1_stop();                                /* a reset that left the second core running: held first */
+    stk_mark();
     fm1_time_init();
     fm1_reset_reason();
     p3 = fm1_boot.p3_rst;
