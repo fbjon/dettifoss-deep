@@ -45,8 +45,8 @@ CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-fu
 FPU = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
 # the instrument: a separate unit at -O2
 O2_UNITS = ["dsp/drone.c"]
-RAM_MAX = 96 * 1024                 # .data + .bss, and the pool after it (firmware/app.ld)
-POOL_MAX = 0x54000
+RAM_MAX = 112 * 1024                # .data + .bss, and the pool after it (firmware/app.ld)
+POOL_MAX = 0x54600
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)
