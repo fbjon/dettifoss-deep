@@ -27,7 +27,10 @@ static int rs_rec_erase(void);
 static int rs_rec_prog(uint32_t off, const void *src, uint32_t n);
 static int rs_rec_read(uint32_t off, void *dst, uint32_t n);
 
-static uint8_t bu_buf[ST_PAYLOAD_MAX] __attribute__((aligned(4)));   /* an object, backup or restore */
+/* Dettifoss Deep: the object's buffer is the store's own (st_buf, storage.c), not a second one of 3.8 KB: nothing
+ * saves while a restore fills it (main_fm1.c holds the saves from its first byte), and rs_stage below leaves it alone
+ * until the payload is programmed */
+#define bu_buf st_buf
 
 static uint32_t bu_rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 static uint32_t bu_rd32(const uint8_t *p) { return bu_rd16(p) | bu_rd16(p + 2) << 16; }
@@ -76,7 +79,7 @@ static void rs_head(const rs_ent_t *e, st_hdr_t *h)   /* the header storage.c wo
 static int rs_stage(rs_ent_t *e)
 {
     st_hdr_t h;
-    int cur = st_current(e->obj, &h);
+    int cur = st_pick(e->obj, &h, 0);                 /* (not st_current: that reads the copy into the buffer) */
     uint32_t base, off;
     e->copy = (uint16_t)(cur == 0 ? 1u : 0u);
     e->seq = cur < 0 ? 1u : h.seq + 1u;
