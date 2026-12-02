@@ -4226,9 +4226,9 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
     const float kx = 1.0f - fm_expf(-2.0f * FM_PI * 12.0f * (float)cr * (1.0f / DR_SR));   /* (Bowed) a turn's crossfade */
     if (!pv.live)
         return;
-    if (pk->drift > 0.0f) {                     /* var of two one-poles on uniform noise: a^2 (1 + p^2) / (1 - p^2)^3 / 3 */
+    if (pk->drift > 0.0f) {                     /* var of two one-poles on uniform noise: a^4 (1 + p^2) / (1 - p^2)^3 / 3 */
         const float p = 1.0f - (wa = (float)cr / (DR_SR * pk->dts)), q = 1.0f - p * p;
-        wn = pk->drift * fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / wa;
+        wn = pk->drift * fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / (wa * wa);
     }
     {                                           /* (Bowed) a player's lean: the same, over 1.2 s; the bows' noise */
         const float p = 1.0f - (ba = (float)cr / (DR_SR * 1.2f)), q = 1.0f - p * p;
