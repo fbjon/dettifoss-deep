@@ -879,6 +879,13 @@ static int live_knob(int i, int32_t e)         /* a knob on a page but PLAY (PLA
     }
     return 1;
 }
+static void live_knob_at(int pk, int32_t e)    /* a Live page's knob from elsewhere (a grid page): page * 4 + knob */
+{
+    const uint8_t was = lv.page;
+    lv.page = (uint8_t)(pk / 4);
+    live_knob(pk % 4, e);
+    lv.page = was;
+}
 static uint32_t live_sig(void)                 /* what the knobs' cards show of the page */
 {
     return (uint32_t)(uint8_t)lv.height | (uint32_t)(uint8_t)lv.spread << 8 | (uint32_t)lv.mode << 16 |
@@ -1019,6 +1026,13 @@ static void lk_live_card(int i, int32_t x, int32_t cx, int on)
         text_c(cx, 32 + (int32_t)fb->h, &FONT_U2, sub, LK_LABEL);
     else if (frac >= 0)
         lk_dots(cx, 70, (float)frac / 100.0f, LK_G, 0);
+}
+static void lk_live_card_at(int pk, int32_t x, int32_t cx, int on)   /* ... its card */
+{
+    const uint8_t was = lv.page;
+    lv.page = (uint8_t)(pk / 4);
+    lk_live_card(pk % 4, x, cx, on);
+    lv.page = was;
 }
 
 /* THE PLAYER'S SETTINGS (the project's pl): taken up at the start, kept as they change (each frame: whatever moved

@@ -244,6 +244,7 @@ static void live_arp_preset(const int8_t *a);
 static int live_led(int k);
 static int live_oct_lit(int up);
 static int live_knob(int i, int32_t e);
+static void live_knob_at(int pk, int32_t e);
 static void live_sel(void);
 
 /* a message: a banner across the top of the picture for a moment (the knobs keep the bottom) */
@@ -836,12 +837,15 @@ static void page_up(int b)
 enum { J_EDIT, J_ENV, J_LFO, J_FX, NJOB };
 enum { PT_DRONE, PT_PAD, PT_LEAD, PT_ARP, PT_ALL, NPART };
 #define NA (-1)
-#define KP_ARP_PAGE 2                  /* live.c's KP_ARP, KP_LEAD: the Live page's knob pages */
+#define KP_CHORDS_PAGE 1               /* live.c's KP_CHORDS, KP_ARP, KP_LEAD: the Live page's knob pages */
+#define KP_ARP_PAGE 2
 #define KP_LEAD_PAGE 3
+#define GL(page, i) (1000 + (page) * 4 + (i))   /* a grid knob that is a Live page's (the same setting, shown and
+                                                 * turned as there): its page, its knob */
 typedef struct {
     uint8_t job, part, view;           /* view: V_GRID (the knobs below), or a Niagara Drift page shown as it is */
     const char *name;                  /* the header's, after the job: "DRONE", "OSC" */
-    int16_t k[4];                      /* V_GRID: each knob's parameter, NA none yet */
+    int16_t k[4];                      /* V_GRID: each knob's parameter, a Live page's (GL), or NA none yet */
     const char *lab[4];                /* ... and its name (a setting not built yet: the plan's) */
 } gpage_t;
 static const gpage_t GPAGE[] = {
@@ -857,11 +861,12 @@ static const gpage_t GPAGE[] = {
     {J_EDIT, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Sound", "Detune", "Cutoff", "Reso"}},
     {J_EDIT, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Wave", "Bright", "Register", "Triad"}},
     /* ENV: the critical four, the same knob for the same job on every part */
-    {J_ENV, PT_DRONE, V_GRID, 0, {NA, NA, P_GLIDE, NA}, {"Attack", "Release", "Glide", "Snap"}},
+    {J_ENV, PT_DRONE, V_GRID, 0, {P_FADE, NA, P_GLIDE, GL(KP_CHORDS_PAGE, 0)}, {"Fade", "Release", "Glide", "Snap"}},
     {J_ENV, PT_DRONE, V_PULSE, "SWELL", {0}, {0}},
     {J_ENV, PT_PAD, V_GRID, 0, {P_PAD_ATT, P_PAD_REL, P_PAD_GLIDE, NA}, {"Attack", "Release", "Glide", "Shape"}},
-    {J_ENV, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Attack", "Release", "Glide", "Press"}},
-    {J_ENV, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Attack", "Length", "Glide", "Pluck"}},
+    {J_ENV, PT_LEAD, V_GRID, 0, {P_LEAD_ATT, P_LEAD_REL, GL(KP_LEAD_PAGE, 1), GL(KP_LEAD_PAGE, 3)},
+     {"Attack", "Release", "Glide", "Press"}},
+    {J_ENV, PT_ARP, V_GRID, 0, {P_ARP_ATT, GL(KP_ARP_PAGE, 3), NA, P_ARP_PLUCK}, {"Attack", "Length", "Glide", "Pluck"}},
     /* LFO: the parts', then the LFOs the drones share (Niagara Drift's) */
     {J_LFO, PT_DRONE, V_GRID, 0, {P_DRIFT, P_LFO_RATE, P_WANDER, NA}, {"Drift", "Rate", "Wander", "Filter"}},
     {J_LFO, PT_PAD, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
@@ -894,7 +899,12 @@ static const gpage_t *grid_page(void) { return ui.gjob >= 0 && ui.gi < ui.gn ? &
 static int grid_knob(int i)
 {
     const gpage_t *g = grid_page();
-    return g && g->view == V_GRID ? g->k[i] : -1;
+    return g && g->view == V_GRID && g->k[i] < GL(0, 0) ? g->k[i] : -1;
+}
+static int grid_live(int i)                            /* a grid knob that is a Live page's: page * 4 + knob, or -1 */
+{
+    const gpage_t *g = grid_page();
+    return g && g->view == V_GRID && g->k[i] >= GL(0, 0) ? g->k[i] - GL(0, 0) : -1;
 }
 static void grid_add(int job, int part)                /* the job's pages of the part, in order */
 {
@@ -2354,6 +2364,10 @@ static void input(void)
         } else if (e && ui.view == V_LIVE && live_page()) {   /* the Live page's other pages: Snap, the arp ...
                                                         * (not the sound: a scene or a glide on its way goes on) */
             live_knob((int)i, e);
+            ui.touch_t[i] = plat_ms() + 1200u;
+            ui.act_t = plat_ms();
+        } else if (e && ui.view == V_GRID && grid_live((int)i) >= 0) {   /* a grid knob that is a Live page's */
+            live_knob_at(grid_live((int)i), e);
             ui.touch_t[i] = plat_ms() + 1200u;
             ui.act_t = plat_ms();
         } else if (e) {
