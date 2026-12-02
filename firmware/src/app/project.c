@@ -535,7 +535,7 @@ static int in_range(const int16_t *v)
  * (before the Swell's division), 34 with 101 (before the LFO's, the delay's and the scenes' clock values), 35 with 104
  * (before the pressure keys' gestures' latches), 36 with 108 (before the sub waves), 37 and 38 with 110 (before the
  * Tuning), 39 and 40 with 111 (before Sync), 41-46 with 112 (before the parts' sends), 47 with 118 (before the lead's
- * release and the arp's envelope). A value added since takes its default. From 41 on the layout is the one of now
+ * release and the arp's envelope), 48 with 121 (before the parts' LFOs). A value added since takes its default. From 41 on the layout is the one of now
  * with fewer values a sound: read by their count (ld_np), no struct of their own. */
 #define NP21 78
 #define NP22 94
@@ -549,6 +549,7 @@ static int in_range(const int16_t *v)
 #define NP40 111                               /* 39 and 40 */
 #define NP46 112                               /* 41 to 46 */
 #define NP47 118                               /* 47 */
+#define NP48 121                               /* 48 */
 _Static_assert(DR_NPARAMS >= NP36, "the values only grow");
 typedef struct {
     uint32_t magic, format;
@@ -735,7 +736,7 @@ _Static_assert(sizeof(ld_t) == PLAT_STORE_MAX, "ld: one object, the store's buff
 static void widen(int16_t *dst, const int16_t *src, uint32_t from)   /* an old sound: the new values' defaults */
 {
     int k;
-    const int np = from >= 48u ? DR_NPARAMS : from >= 47u ? NP47 : from >= 41u ? NP46 : from >= 39u ? NP40 : from >= 37u ? NP38 : from >= 36u ? NP36 : from >= 35u ? NP35 : from >= 34u ? NP34 : from >= 33u ? NP33 : from >= 32u ? NP32 : from >= 23u ? NP31 : from >= 22u ? NP22 : NP21;
+    const int np = from >= 49u ? DR_NPARAMS : from >= 48u ? NP48 : from >= 47u ? NP47 : from >= 41u ? NP46 : from >= 39u ? NP40 : from >= 37u ? NP38 : from >= 36u ? NP36 : from >= 35u ? NP35 : from >= 34u ? NP34 : from >= 33u ? NP33 : from >= 32u ? NP32 : from >= 23u ? NP31 : from >= 22u ? NP22 : NP21;
     for (k = 0; k < DR_NPARAMS; k++)
         dst[k] = k < np ? src[k] : dr_param_info(k)->def;
     if (dst[P_LFO_RATE] < 0)                   /* slower than 50 s, as it went before 2026-10-14: the slowest */
@@ -743,9 +744,9 @@ static void widen(int16_t *dst, const int16_t *src, uint32_t from)   /* an old s
     convert(dst, from);
 }
 
-/* the layouts from 41 on: as now, np values a sound (41-46: 112, 47: 118). Where a part of a project or bank is in
+/* the layouts from 41 on: as now, np values a sound (41-46: 112, 47: 118, 48: 121). Where a part of a project or bank is in
  * one with fewer values: each array of sounds before it comes 2 * (DR_NPARAMS - np) bytes sooner a sound */
-static int ld_np(uint32_t from) { return from >= 47u ? NP47 : NP46; }
+static int ld_np(uint32_t from) { return from >= 48u ? NP48 : from >= 47u ? NP47 : NP46; }
 static const int16_t *ld_at(size_t off, int sounds_before, uint32_t from)
 {
     return (const int16_t *)(ld.raw + off - (size_t)sounds_before * 2u * (size_t)(DR_NPARAMS - ld_np(from)));
@@ -768,7 +769,7 @@ static void bank_load(int b)                   /* B (1) or C (2): from its objec
     bank_fmt[b - 1] = ld.b.format;
     if (ld.b.format == PROJ_FORMAT) {
         *k = ld.b;
-    } else if (ld.b.format >= 41u && ld.b.format < PROJ_FORMAT) {   /* 41-47: fewer values a sound, the LFO rate on
+    } else if (ld.b.format >= 41u && ld.b.format < PROJ_FORMAT) {   /* 41-48: fewer values a sound, the LFO rate on
                                                                        * an old scale (41, 42), the X-WAVE and
                                                                        * resonance depths (43), the live macros'
                                                                        * slots (44), the pad's envelope (45) */
@@ -845,9 +846,9 @@ static void bank_load(int b)                   /* B (1) or C (2): from its objec
             k->used &= (uint16_t)~(1u << i);
 }
 
-/* D, E or F (j 0..2) from its object: new in format 43, read in 43-47 (fewer values a sound, converted) and 48 (a later
+/* D, E or F (j 0..2) from its object: new in format 43, read in 43-48 (fewer values a sound, converted) and 49 (a later
  * format converts it here too, as bank_load does B and C) */
-_Static_assert(PROJ_FORMAT == 48, "bankx_load reads D-F only in formats 43 to 48: add their conversion (as bank_load "
+_Static_assert(PROJ_FORMAT == 49, "bankx_load reads D-F only in formats 43 to 49: add their conversion (as bank_load "
                                   "does B and C) before raising PROJ_FORMAT, or everyone's D, E and F are dropped");
 static void bankx_load(int j)
 {
@@ -862,7 +863,7 @@ static void bankx_load(int j)
         return;
     if (f == PROJ_FORMAT) {
         *k = ld.x;
-    } else {                                   /* 43-47: fewer values a sound; 43 the X-WAVE and resonance depths, 44
+    } else {                                   /* 43-48: fewer values a sound; 43 the X-WAVE and resonance depths, 44
                                                 * the macros' slots, 45 the pad's envelope */
         k->used = ld.x.used;
         for (i = 0; i < NPLAY; i++)
@@ -1035,7 +1036,7 @@ int project_load(void)
     }
     if (from == PROJ_FORMAT) {
         proj = ld.p;
-    } else if (from >= 41u) {                  /* 41-47: fewer values a sound, the LFO rate on an old scale (41, 42), the
+    } else if (from >= 41u) {                  /* 41-48: fewer values a sound, the LFO rate on an old scale (41, 42), the
                                                 * X-WAVE and resonance depths (43), the live macros' slots (44), the
                                                 * pad's envelope (45) */
         const size_t f0 = offsetof(project_t, leds), f1 = offsetof(project_t, scene);   /* (leds .. scene_used) */

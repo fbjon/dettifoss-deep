@@ -869,9 +869,9 @@ static const gpage_t GPAGE[] = {
     {J_ENV, PT_ARP, V_GRID, 0, {P_ARP_ATT, GL(KP_ARP_PAGE, 3), NA, P_ARP_PLUCK}, {"Attack", "Length", "Glide", "Pluck"}},
     /* LFO: the parts', then the LFOs the drones share (Niagara Drift's) */
     {J_LFO, PT_DRONE, V_GRID, 0, {P_DRIFT, P_LFO_RATE, P_WANDER, NA}, {"Drift", "Rate", "Wander", "Filter"}},
-    {J_LFO, PT_PAD, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
-    {J_LFO, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
-    {J_LFO, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
+    {J_LFO, PT_PAD, V_GRID, 0, {P_PAD_VIB, P_PAD_VRATE, P_PAD_DRIFT, P_PAD_FLFO}, {"Vibrato", "Rate", "Drift", "Filter"}},
+    {J_LFO, PT_LEAD, V_GRID, 0, {GL(KP_LEAD_PAGE, 2), P_LEAD_VRATE, NA, P_LEAD_FLFO}, {"Vibrato", "Rate", "Drift", "Filter"}},
+    {J_LFO, PT_ARP, V_GRID, 0, {NA, NA, NA, P_ARP_FLFO}, {"Vibrato", "Rate", "Drift", "Filter"}},
     {J_LFO, PT_ALL, V_LFO, "SENDS", {0}, {0}},
     {J_LFO, PT_ALL, V_LFO2, "MODS", {0}, {0}},
     {J_LFO, PT_ALL, V_MOVES, "MOVES", {0}, {0}},
