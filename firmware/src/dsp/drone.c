@@ -4260,7 +4260,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
     }
     {                                           /* (Bowed) a player's lean: the same, over 1.2 s; the bows' noise */
         const float p = 1.0f - (ba = (float)cr / (DR_SR * 1.2f)), q = 1.0f - p * p;
-        bn = fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / ba;
+        bn = fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / (ba * ba);
         pv.F += (pv.Ft - pv.F) * fm_minf((float)n * (1.0f / (0.1f * DR_SR)), 1.0f);
         kn = 1.0f - fm_expf(-2.0f * FM_PI * (1500.0f + 4000.0f * pv.F) * (1.0f / DR_SR));
         F = F0;
