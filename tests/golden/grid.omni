@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the grid's skeleton: ENV, LFO, FX and EDIT opened from the Live page on the drones, SELECT walking each job's pages
+# (the parts', then the shared ones), N/A where nothing is built yet, the same button again back to Live; a black
+# key flipped on an EDIT page (a switch, lit)
+notips
+tap PLAY
+wait 1500
+tap ENV
+wait 400
+shot grid-env-drone.png
+turn SELECT 1
+wait 400
+shot grid-env-drone-swell.png
+turn SELECT 1
+wait 400
+shot grid-env-pad.png
+tap LFO
+wait 400
+shot grid-lfo-pad.png
+turn SELECT 3
+wait 400
+shot grid-lfo-sends.png
+tap FX
+wait 400
+shot grid-fx-pad.png
+turn SELECT 4
+wait 400
+shot grid-fx-delay.png
+tap EDIT
+wait 400
+shot grid-edit-start.png
+turn SELECT 2
+wait 400
+shot grid-edit-osc.png
+tap EDIT
+wait 400
+shot grid-back.png
+tap EDIT
+wait 400
+turn SELECT 6
+wait 300
+tapkey 1
+wait 300
+shot grid-edit-partner-switch.png
+tap HOME
+wait 400
+shot grid-home.png

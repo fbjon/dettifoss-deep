@@ -91,10 +91,22 @@ static int live_page(void);                   /* ... the knobs' page (SELECT), 0
 static const char *live_page_name(void);      /* ... its name ("CHORDS"), and how many */
 static int live_npage(void);
 static void lk_live_card(int i, int32_t x, int32_t cx, int on);
+static const felucca_font_t *lk_name_font(const char *s);
+static void lk_grid_card(int i, int32_t cx)    /* the grid: a knob not built yet, named, "N/A" */
+{
+    const char *name = grid_label(i);
+    const felucca_font_t *fn = lk_name_font(name);
+    text_c(cx, 7 + (int32_t)(FONT_T20.h - fn->h) / 2, fn, name, LK_LABEL);
+    text_c(cx, 32, &FONT_N2, "N/A", LK_LABEL);
+}
 /* a page's name in capitals, its number dropped when the header shows its "1/2" ("Setup 1": SETUP) */
 static void lk_page_name(int v, char *name)
 {
     int i, b;
+    if (ui.gjob >= 0) {                        /* the grid: "ENV · DRONE" */
+        grid_name(name);
+        return;
+    }
     if (v == V_LIVE && live_page()) {         /* another page of its knobs: "CHORDS" */
         scopy(name, live_page_name());
         return;
@@ -232,7 +244,7 @@ static void lk_bar(void)
     const int peek = ui.hold_btn >= 0 && !ui.hold_cycle && (ui.hold_turned || now - ui.hold_t >= HOLD_MS);
     float line = -1.0f;                      /* the line under the header, 0..1 (a glide's or the fade's), or none */
     uint32_t h;
-    char name[20], half[6] = "", rec[12] = "REC ", gname[20], key[10] = "", back[28] = "let go: ";
+    char name[32], half[6] = "", rec[12] = "REC ", gname[20], key[10] = "", back[44] = "let go: ";
     const char *badge[6], *sound = 0, *state, *st_short, *chg = 0;
     uint16_t bcol[6], st_col = LK_LABEL, name_col = LK_WHITE, key_col = LK_LABEL;
     int nb = 0, swell = -1, gb = -1, lpb = -1, glen = 0, gtrim = 0, show_half, show_chg, show_name;
@@ -256,6 +268,7 @@ static void lk_bar(void)
     h = hash(hash(h, (uint32_t)(gest + 1) | (uint32_t)ui.hold_from << 8 |
                          (uint32_t)(line < 0.0f ? 0xFFFu : (uint32_t)(line * 224.0f)) << 12),
              (uint32_t)(gest_pct + 1));
+    h = hash(h, (uint32_t)(uint8_t)ui.gjob | (uint32_t)ui.gi << 8 | (uint32_t)ui.gn << 16);   /* (the grid's page) */
     h = hash(h, (uint32_t)live_prog() | (uint32_t)live_mode() << 1 | (uint32_t)live_page() << 4);   /* (the Live
                                                                                                    * page's name) */
     if (h == ui.sig[0])
@@ -269,6 +282,14 @@ static void lk_bar(void)
             half[2] = (char)('0' + PAGE_BTN[i].n);
             half[3] = 0;
         }
+    if (ui.gjob >= 0) {                        /* the grid: which of the job's pages, "3/9" */
+        char *q = half;
+        itoa_u((uint32_t)ui.gi + 1u, q);
+        while (*q)
+            q++;
+        *q++ = '/';
+        itoa_u(ui.gn, q);
+    }
     if (ui.view == V_LIVE) {                   /* the Live page's knobs: "2/5" */
         half[0] = (char)('1' + live_page());
         half[1] = '/';
@@ -2308,12 +2329,27 @@ static void lk_pitch_lanes(void)
     }
 }
 static void lk_pic_live(void);                 /* live.c */
+static void lk_pic_grid(void)                  /* a grid page: where you are, in words, and what's built */
+{
+    static const char *const PART[NPART] = {"Drone", "Pad", "Lead", "Arp", "All parts"};
+    const gpage_t *g = grid_page();
+    int i, na = 0;
+    if (!g)
+        return;
+    for (i = 0; i < 4; i++)
+        na += g->k[i] < 0;
+    text_c(120, 14, &FONT_L, PART[g->part], LK_WHITE);
+    text_c(120, 56, &LK_F_SOUND, JOB_NAME[g->job], LK_LABEL);
+    if (na)
+        text_c(120, 86, &LK_F_SMALL, na == 4 ? "not built yet: N/A" : "N/A: not built yet", LK_LABEL);
+}
 static void lk_pic(void)
 {
     const int msg = plat_ms() < ui.msg_until;
     uint32_t h = hash(hash(2166136261u, 0x4C50u | (uint32_t)msg | (uint32_t)lit(0) << 1 | (uint32_t)lit(2) << 2 |
                                             (ui.btn >> B_SEL & 1u) << 3 | (uint32_t)ui.view << 4),
                       msg ? ui.msg_until : 0);
+    h = hash(h, (uint32_t)(uint8_t)ui.gjob | (uint32_t)ui.gi << 8);
     if (h == ui.sig[1] && ui.frame % SCOPE_EVERY)
         return;
     ui.sig[1] = h;
@@ -2334,6 +2370,7 @@ static void lk_pic(void)
     case V_FX:
     case V_FX2: lk_pic_space(); break;
     case V_LIVE: lk_pic_live(); break;
+    case V_GRID: lk_pic_grid(); break;
     default: lk_pic_drones2(); break;
     }
     if (ui.view == V_FX2 && !msg) {            /* Details' second jobs, on the rule above Time and Type: the delay's
@@ -2776,6 +2813,7 @@ static void lk_values(void)
                             (uint32_t)gpar(VIEW_KNOB[ui.view][i].g, GP_FLFO_DEST) << 9);
     }
     h = hash(h, ui.view == V_LIVE ? live_sig() : 0u);
+    h = hash(h, (uint32_t)(uint8_t)ui.gjob | (uint32_t)ui.gi << 8);
     h = hash(h, (uint32_t)clk.shown | (uint32_t)clk.following << 12 | (uint32_t)(dr_ext_spb > 0.0f) << 13);   /* Sync */
     h = hash(h, (uint32_t)proj.par[P_MOVE] | (uint32_t)proj.par[P_XMOD] << 8 | (uint32_t)proj.par[P_LFO_RMOD_SRC] << 12 |
                     (uint32_t)proj.par[P_LFO_W1] << 16 | (uint32_t)proj.par[P_LFO_W2] << 20);
@@ -2801,6 +2839,8 @@ static void lk_values(void)
         if (p < 0) {
             if (ui.view == V_LIVE)             /* the Live page's other pages */
                 lk_live_card((int)i, x, cx, on);
+            else if (ui.view == V_GRID)        /* a grid knob with nothing behind it yet */
+                lk_grid_card((int)i, cx);
             continue;
         }
         v = proj.par[p];
