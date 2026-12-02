@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the pad's Attack, Release and Glide (ENV · PAD), each a multiple of
+# Snap's time for the pad. The progression's steps at Snap 80 (a pad's change) with Attack and Release as Snap sets
+# them, then four times longer (+100), then a quarter (-100); at Snap 20 (a wash) the pad's glide four times longer.
+# The page's screen with the knobs turned. Not a test of its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+kpage 1
+turn K1 80
+kpage 0
+set 87 60
+wait 600
+wav pad-env.wav
+tapkey 0
+wait 2500
+tapkey 0
+wait 2500
+set 82 100
+set 83 100
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+set 82 -100
+set 83 -100
+tapkey 0
+wait 2500
+tapkey 0
+wait 2500
+kpage 1
+turn K1 20
+kpage 0
+set 84 100
+wait 300
+tapkey 0
+wait 3500
+tapkey 0
+wait 3500
+wavstop
+tap ENV
+wait 400
+turn SELECT 2
+wait 400
+shot pad-env.png

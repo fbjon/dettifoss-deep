@@ -130,7 +130,12 @@ enum {
     P_SHIFT_MOVE,                   /* Shift's move in cents, 0..1400 = a fifth down .. none (700) .. a fifth up (a
                                      * detent 10, with SEL held 1) */
     P_WSCALE,                       /* Wander's scale (DR_WSCALE_NAME), 0 minor pentatonic (Moves) */
-    P_GD_0, P_GD_1, P_GD_2, P_GD_3,      /* unused since 2026-10-18 (each key's depth: now DR_GEST_DEPTH) */
+    /* THE PAD'S ENVELOPE (PROJ_FORMAT 46, in the slots of the gesture keys' old depths): -100..100, 0 as Snap sets it;
+     * each step of 50 doubles or halves the time (a quarter .. four times) */
+    P_PAD_ATT,                      /* how long a pad's change comes in */
+    P_PAD_REL,                      /* ... and the old notes let go (a rest too) */
+    P_PAD_GLIDE,                    /* ... and a wash or legato slides to the new notes */
+    P_GD_3,                         /* unused since 2026-10-18 (G5's depth then: now DR_GEST_DEPTH) */
     /* THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys'
      * times, unused since 2026-10-18, so a sound takes no more room) */
     P_DARK,                         /* DARK-BRIGHT: the filters closed (down to 2.5 octaves) or opened, the waves softer or

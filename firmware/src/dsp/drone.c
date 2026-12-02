@@ -77,7 +77,7 @@ static const dr_param_t PARAMS[DR_NPARAMS] = {
     {"Morph", 0, 100, 34}, {"Scene time", 0, 100, 40}, {"II out", 0, 3, 0}, {"Speaker", 0, 100, 0},
     {"Pitch lock", 0, 1, 1}, {"Movement", 0, 100, 50}, {"Feedback", 0, 100, 0}, {"Character", 0, 100, 0},
     {"Wander", 0, 100, 0}, {"Age", 0, 100, 0}, {"Shift move", 0, 2 * DR_SHIFT_MID, 2 * DR_SHIFT_MID}, {"Scale", 0, DR_NWSCALE - 1, 0},
-    {"D5 depth", 0, 100, 70}, {"E5 depth", 0, 100, 100}, {"F5 depth", 0, 100, 100}, {"G5 depth", 0, 100, 70},
+    {"Attack", -100, 100, 0}, {"Release", -100, 100, 0}, {"Glide", -100, 100, 0}, {"G5 depth", 0, 100, 70},
     {"Dark-Bright", -100, 100, 0}, {"Thickness", -100, 100, 0}, {"Motion", -100, 100, 0}, {"Space", -100, 100, 0},
     {"D5 latch", 0, 100, 0}, {"E5 latch", 0, 100, 0}, {"F5 latch", 0, 100, 0}, {"G5 latch", 0, 100, 0},
     {"Type", 0, DR_NDLY - 1, DR_DLY_TAPE}, {"Length", 0, 100, 60}, {"Damp", 0, 100, 40}, {"Pressure", 0, 100, 50},
@@ -646,6 +646,20 @@ void dr_param_text(int i, int v, char *b)
             while (*b)
                 b++;
             copy_s(b, "Hz");
+        }
+    } else if (i >= P_PAD_ATT && i <= P_PAD_GLIDE) {   /* "Snap" (its time), "x0.50", "x2.83" */
+        if (!v)
+            copy_s(b, "Snap");
+        else {
+            const int c = (int)(100.0f * fm_exp2f((float)v * 0.02f) + 0.5f);
+            *b++ = 'x';
+            itoa_s(c / 100, b);
+            while (*b)
+                b++;
+            *b++ = '.';
+            *b++ = (char)('0' + c / 10 % 10);
+            *b++ = (char)('0' + c % 10);
+            *b = 0;
         }
     } else if (gp == GP_SUBOCT)
         copy_s(b, v == 6 ? "-4 oct" : v == 5 ? "-3 oct" : v == 4 ? "1/5" : v == 3 ? "1/3" : v == 2 ? "-2 oct" : "-1 oct");
@@ -2010,11 +2024,13 @@ static void pad_chord_set(float glide)          /* the sounding half's notes, sp
         pv.v[v0 + k].lvl = 0.0f;
     padc_nv = (uint8_t)n;
 }
+/* the pad's Attack, Release or Glide: Snap's time for the pad, x2 each 50 (a quarter .. four times; 0: as it is) */
+static float pad_tf(int p) { return par[p] ? fm_exp2f((float)par[p] * 0.02f) : 1.0f; }
 static void pad_chord_off(float rel)             /* the sounding half released, over rel s (0: as it was) */
 {
     int k;
     if (rel > 0.0f)
-        pv.rel = 1.0f / rel;
+        pv.rel = 1.0f / (rel * pad_tf(P_PAD_REL));
     for (k = 0; k < padc_nv; k++)
         pv.v[padc_bank * PADC_HALF + k].lvl = 0.0f;
     padc_on = 0;
@@ -2078,8 +2094,8 @@ static void pad_chord(int on, int snap)          /* a chord in or let go */
     if (in && padc_on && snap < DR_SNAP_PAD) {
         /* (Bowed: each player takes its note at its own bow's turn; a wash glides there, a quarter of the drones'
          * time, up to 1 s; legato goes straight to it) */
-        pvb_g = snap < DR_SNAP_LEGATO ? fm_minf(0.25f * 0.001f * snap_ms(snap), 1.0f) : 0.0f;
-        pad_chord_set(snap_ms(snap) * 0.001f);
+        pvb_g = snap < DR_SNAP_LEGATO ? fm_minf(0.25f * 0.001f * snap_ms(snap), 1.0f) * pad_tf(P_PAD_GLIDE) : 0.0f;
+        pad_chord_set(snap_ms(snap) * 0.001f * pad_tf(P_PAD_GLIDE));
         pvb_g = -1.0f;
         return;
     }
@@ -2089,7 +2105,7 @@ static void pad_chord(int on, int snap)          /* a chord in or let go */
         return;
     padc_bank ^= 1u;
     padc_on = 1;
-    pv.att = 1.0f / snap_att(snap);
+    pv.att = 1.0f / (snap_att(snap) * pad_tf(P_PAD_ATT));
     pad_chord_set(0.0f);
     if (PAD_KIND[pad_kind].force > 0.0f)
         pvb_marcato();

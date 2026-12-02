@@ -859,7 +859,7 @@ static const gpage_t GPAGE[] = {
     /* ENV: the critical four, the same knob for the same job on every part */
     {J_ENV, PT_DRONE, V_GRID, 0, {NA, NA, P_GLIDE, NA}, {"Attack", "Release", "Glide", "Snap"}},
     {J_ENV, PT_DRONE, V_PULSE, "SWELL", {0}, {0}},
-    {J_ENV, PT_PAD, V_GRID, 0, {NA, NA, NA, NA}, {"Attack", "Release", "Glide", "Shape"}},
+    {J_ENV, PT_PAD, V_GRID, 0, {P_PAD_ATT, P_PAD_REL, P_PAD_GLIDE, NA}, {"Attack", "Release", "Glide", "Shape"}},
     {J_ENV, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Attack", "Release", "Glide", "Press"}},
     {J_ENV, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Attack", "Length", "Glide", "Pluck"}},
     /* LFO: the parts', then the LFOs the drones share (Niagara Drift's) */

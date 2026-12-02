@@ -418,15 +418,15 @@ static void convert(int16_t *v, uint32_t from)
         for (g = 0; g < DR_NGROUPS; g++)
             v[DR_GP(g, GP_NCOLOR)] = v[DR_GP(g, GP_NCOLOR)] ? 100 : 0;
     if (from <= 23u)                            /* the gestures were Beat, Heat, Converge, Wash: theirs to defaults */
-        for (g = P_GD_0; g <= P_GL_3; g++)
+        for (g = P_PAD_ATT; g <= P_GL_3; g++)
             v[g] = dr_param_info(g)->def;
     if (from <= 26u) {                          /* the set macros (Bloom, Weight, Tide, Tear) gone: their values 0 (now
                                                  * Wander, Age, Shift's move: 0 is their start); Shift's move was E5's depth */
-        v[P_SHIFT_MOVE] = (unsigned)v[P_GD_1] < 4u ? v[P_GD_1] : 0;   /* 0..3 then, as in 27 */
+        v[P_SHIFT_MOVE] = (unsigned)v[P_PAD_REL] < 4u ? v[P_PAD_REL] : 0;   /* 0..3 then, as in 27 */
         for (g = P_WANDER; g <= P_WSCALE; g++)
             if (g != P_SHIFT_MOVE)
                 v[g] = 0;
-        v[P_GD_1] = dr_param_info(P_GD_1)->def;
+        v[P_PAD_REL] = dr_param_info(P_PAD_REL)->def;
     }
     if (from <= 27u)                            /* NOISE's top was 6 dB lower: the same level is half the value now */
         for (g = 0; g < DR_NGROUPS; g++)
@@ -497,6 +497,10 @@ static void convert(int16_t *v, uint32_t from)
                     n = t >= 10.0f ? 100.0f - t : 90.0f + fm_log2f(hz * 10.0f) * (1.0f / 0.152438f);
         v[P_LFO_RATE] = (int16_t)fm_clampf(n + 0.5f, 0.0f, 152.0f);
     }
+    if (from <= 45u)                            /* the pad's envelope in the slots of the gesture keys' old depths: as
+                                                 * Snap sets it */
+        for (g = P_PAD_ATT; g <= P_PAD_GLIDE; g++)
+            v[g] = 0;
     if (from <= 44u)                            /* the live macros in the slots of the gesture keys' old times: at rest */
         for (g = P_DARK; g <= P_SPACE; g++)
             v[g] = 0;
@@ -745,7 +749,7 @@ static void bank_load(int b)                   /* B (1) or C (2): from its objec
     bank_fmt[b - 1] = ld.b.format;
     if (ld.b.format == PROJ_FORMAT) {
         *k = ld.b;
-    } else if (ld.b.format >= 41u && ld.b.format <= 44u) {   /* 41-44: as now, the LFO rate on an old scale (41,
+    } else if (ld.b.format >= 41u && ld.b.format <= 45u) {   /* 41-45: as now, the LFO rate on an old scale (41,
                                                                 * 42), the X-WAVE and resonance depths (43), the
                                                                 * live macros' slots (44) */
         *k = ld.b;
@@ -821,9 +825,9 @@ static void bank_load(int b)                   /* B (1) or C (2): from its objec
             k->used &= (uint16_t)~(1u << i);
 }
 
-/* D, E or F (j 0..2) from its object: new in format 43, read in 43 and 44 (converted) and 45 (a later format converts
+/* D, E or F (j 0..2) from its object: new in format 43, read in 43-45 (converted) and 46 (a later format converts
  * it here too, as bank_load does B and C) */
-_Static_assert(PROJ_FORMAT == 45, "bankx_load reads D-F only in formats 43 to 45: add their conversion (as bank_load "
+_Static_assert(PROJ_FORMAT == 46, "bankx_load reads D-F only in formats 43 to 46: add their conversion (as bank_load "
                                   "does B and C) before raising PROJ_FORMAT, or everyone's D, E and F are dropped");
 static void bankx_load(int j)
 {
@@ -832,10 +836,11 @@ static void bankx_load(int j)
     bankx_blank(k);
     memset(ld.raw, 0, sizeof ld.raw);
     if (plat_store_load(BANKX_OBJ[j], ld.raw, sizeof ld.raw) < (int)sizeof *k || ld.x.magic != BANK_MAGIC ||
-        (ld.x.format != PROJ_FORMAT && ld.x.format != 43u && ld.x.format != 44u))
+        (ld.x.format != PROJ_FORMAT && ld.x.format != 43u && ld.x.format != 44u &&
+         ld.x.format != 45u))
         return;
     *k = ld.x;
-    if (k->format != PROJ_FORMAT) {            /* 43: the X-WAVE and resonance depths; 44: the live macros' slots */
+    if (k->format != PROJ_FORMAT) {            /* 43: the X-WAVE and resonance depths; 44: the macros' slots; 45: the pad's */
         for (i = 0; i < NPLAY; i++)
             convert(k->scene[i], k->format);
         k->format = PROJ_FORMAT;
@@ -856,7 +861,7 @@ static const int16_t *old_scene(int n, uint32_t *from)   /* scene n of the bank 
 {
     uint32_t f = ld.b.format;
     *from = f;
-    if (f == PROJ_FORMAT || (f >= 41u && f <= 44u)) return ld.b.scene[n];
+    if (f == PROJ_FORMAT || (f >= 41u && f <= 45u)) return ld.b.scene[n];
     if (f == 39u || f == 40u) return ld.b40.scene[n];
     if (f == 37u || f == 38u) return ld.b38.scene[n];
     if (f == 36u) return ld.b36.scene[n];
@@ -1005,8 +1010,9 @@ int project_load(void)
     }
     if (from == PROJ_FORMAT) {
         proj = ld.p;
-    } else if (from >= 41u && from <= 44u) {   /* 41-44: as now, the LFO rate on an old scale (41, 42), the
-                                                * X-WAVE and resonance depths (43), the live macros' slots (44) */
+    } else if (from >= 41u && from <= 45u) {   /* 41-45: as now, the LFO rate on an old scale (41, 42), the
+                                                * X-WAVE and resonance depths (43), the live macros' slots (44), the
+                                                * pad's envelope (45) */
         proj = ld.p;
         convert(proj.par, from);
         for (i = 0; i < NSCENES; i++)
