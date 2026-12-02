@@ -32,9 +32,10 @@
  *                  (air between).
  *                  HOLD: held, the chord plays; let go, it's released, and the next hold brings in the next.
  *                  While a chord rests the drones move to the next one's notes, so it comes in on them
- *   G5             BASS: the bass sounding held under the chords that follow, through rests too (lit), till tapped
- *                  again
- *   G3 .. F#5      the lead: one note at a time, the last key pressed; held notes glide; pressed harder,
+ *   SEL + G5       BASS: the bass sounding held under the chords that follow, through rests too (G5 dim, "bass
+ *                  held" under it on the screen), till SEL + G5 again (a tap alone was too easy to hit at the top of
+ *                  the lead)
+ *   G3 .. G5       the lead: one note at a time, the last key pressed; held notes glide; pressed harder,
  *                  brighter, with more vibrato. Its sound is the Preset's: Swell, Glass, Reed
  *   OCT- / OCT+    the lead an octave down / up (-1 .. +1); the chords keep the Live page's octave
  *   SELECT, the knobs, ALGORITHM, PRESETS   as on the Live page
@@ -52,8 +53,8 @@ static const char *const LV_PC[12] = {"C", "Db", "D", "Eb", "E", "F", "F#", "G",
 #define LV_LOW 41                              /* F3's root: its bass F2 (MIDI) */
 #define PG_NEXT 0                              /* F3 */
 #define PG_PREV 1                              /* F#3 */
-#define PG_LEAD0 2                             /* G3 .. F#5: the lead (keys 2 .. 25) */
-#define PG_NLEAD 24
+#define PG_LEAD0 2                             /* G3 .. G5: the lead (keys 2 .. 26) */
+#define PG_NLEAD 25
 typedef struct { int8_t root; uint8_t mods; } pg_chord_t;
 static const pg_chord_t PG_DEMO[] = {{7, 0}, {4, 1u << LM_MIN}, {0, 1u << LM_MIN | 1u << LM_MAJ7}, {2, 1u << LM_MIN | 1u << LM_7},
                                      {7, 1u << LM_MIN | 1u << LM_7}};
@@ -401,9 +402,14 @@ static void pg_lead_off(void)                  /* the page left: the lead let go
 static void pg_keys(uint32_t keys, uint32_t ch)
 {
     int k;
+    const int bass = (ch & keys) >> LV_BASS_K & 1u && ui.btn >> B_SEL & 1u;
+    if (bass) {
+        ui.btn_used |= 1u << B_SEL;
+        ch &= ~(1u << LV_BASS_K);              /* (not a lead note) */
+    }
     if (ch & (((1u << PG_NLEAD) - 1u) << PG_LEAD0))
         pg_lead(keys, ch);
-    if ((ch & keys) >> LV_BASS_K & 1u) {       /* G5: the bass sounding held under the next chords, or let go */
+    if (bass) {                                /* SEL + G5: the bass sounding held under the next chords, or let go */
         if (lv.pbass >= 0) {
             const int was = lv.bass;
             lv.pbass = lv.bass = -1;
@@ -1094,7 +1100,7 @@ static int live_led(int k)                     /* a key's light on the page, 0..
 {
     int m;
     if (lv.prog)                               /* the progression: next and previous, taking turns at full */
-        return k == LV_BASS_K ? (lv.pbass >= 0 ? 255 : 0)
+        return k == LV_BASS_K && lv.pbass >= 0 && !(lv.nlead && k == lv.lead[lv.nlead - 1]) ? LED_DIM
                : k > PG_PREV ? (lv.nlead && k == lv.lead[lv.nlead - 1] ? 255 : 0)
                              : (int)(plat_ms() / 500u & 1u) == k ? 255 : 96;
     if (lv.mode == LV_R)                       /* R: the chord's keys */
@@ -1154,7 +1160,10 @@ static void lk_pic_live(void)
             scopy(nn, LV_PC[n % 12]);
             itoa_u((uint32_t)(n / 12 - 1), lv_end(nn));
             text_c(cx, 56, &FONT_T22, nn, lk_mix(0x5A566Bu, 0xFFFFFFu, left));
-            text_c(cx, 80, &LK_F_SMALL, v ? ROLE[(n - r + 120) % 12] : "bass", LK_LABEL);
+            if (!v && lv.prog && lv.pbass >= 0)   /* held under the chords (SEL + G5) */
+                cv_text(2, 80, &LK_F_SMALL, "bass held", LK_GOLD);   /* (from the edge: wider than a column) */
+            else
+                text_c(cx, 80, &LK_F_SMALL, v ? ROLE[(n - r + 120) % 12] : "bass", LK_LABEL);
         }
     }
     {   /* the line under: what the next chord takes, the bass, the octave, Snap */
