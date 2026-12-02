@@ -23,6 +23,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import stack_check
+
 SRC = Path(__file__).resolve().parents[1]
 FW = SRC / "firmware"
 OUT = SRC / "build"
@@ -43,6 +45,8 @@ CFLAGS = ["-Os", "-ffunction-sections", "-fno-builtin", "-Wall", "-Wno-unused-fu
 FPU = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off"]
 # the instrument: a separate unit at -O2
 O2_UNITS = ["dsp/drone.c"]
+RAM_MAX = 96 * 1024                 # .data + .bss, and the pool after it (firmware/app.ld)
+POOL_MAX = 0x54000
 LINE = re.compile(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2} )+)\s*\t(.*)$")
 
 # SDK files of AC79NN_SDK_V1.2.1_2023-12-13 (the tested version)
@@ -227,7 +231,10 @@ def build_app():
         o = OUT / "o2" / (u.replace("/", "_")[:-2] + ".o")
         units.append(("cc", *o2, "-c", FW / "src" / u, "-o", o))
         objs.append(o)
-    tc_all(*units)
+    # each C unit's assembly too, for the stacks' check (tools/stack_check.py): the same flags, so the same frames
+    asm = [("cc", *[a if a != "-c" else "-S" for a in u[1:-1]], Path(u[-1]).with_suffix(".s"))
+           for u in units if str(u[-3]).endswith(".c")]
+    tc_all(*units, *asm)
     elf = OUT / "omni.elf"
     # unreferenced functions (each in its own section: -ffunction-sections) are dropped: the DSP keeps
     # mono reference paths for the host tests that the firmware no longer calls
@@ -326,14 +333,21 @@ def check(img, syms, dis, rt):
         return int(mm.group(1), 16) if mm else 0
     bss = sym("_bss_end") - 0x01C08000
     pool = sym("_pool_end") - sym("_pool_start")
-    notes.append(f"image {len(img)} B; RAM .data+.bss {bss} B of 98304; pool {pool} B of {0x54000}")
+    notes.append(f"image {len(img)} B; RAM .data+.bss {bss} B of {RAM_MAX}; pool {pool} B of {POOL_MAX}")
     # the numbers a PR's budget line compares with main's (tools/budget.py)
-    (OUT / "budget.json").write_text(json.dumps({"image": len(img), "ram": bss, "ram_max": 96 * 1024,
-                                                 "pool": pool, "pool_max": 0x54000}) + "\n")
-    if bss > 96 * 1024:
+    (OUT / "budget.json").write_text(json.dumps({"image": len(img), "ram": bss, "ram_max": RAM_MAX,
+                                                 "pool": pool, "pool_max": POOL_MAX}) + "\n")
+    if bss > RAM_MAX:
         errors.append("RAM region overflow")
-    if 0x54000 - pool < 8192:                     # keep >= 8 KiB of the pool spare
-        errors.append(f"pool headroom {0x54000 - pool} B < 8192 B")
+    if POOL_MAX - pool < 8192:                    # keep >= 8 KiB of the pool spare
+        errors.append(f"pool headroom {POOL_MAX - pool} B < 8192 B")
+    if sym("_pool_start") != 0x01C08000 + RAM_MAX or sym("_guard0") != sym("_pool_start") + POOL_MAX:
+        errors.append("RAM_MAX / POOL_MAX don't match firmware/app.ld")
+    # neither stack can overrun: the deepest chain of calls takes at most half of it
+    e, n = stack_check.check(sorted(OUT.glob("*.s")) + sorted((OUT / "o2").glob("*.s")),
+                             sym("_ustack_top") - sym("_ustack_lo"), sym("_sstack_top") - sym("_sstack_lo"))
+    errors += e
+    notes += n
     return errors, notes
 
 
