@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the lead's and the arp's envelopes (ENV · LEAD, ENV · ARP). A lead
+# note at its Sound's attack and release, then four times both (+100), then a quarter (-100); the arp under a chord as
+# it plucks (3 ms, Pluck 100 %), then swelling in (Attack 70) with its filter still (Pluck 0), then plucked harder
+# (200 %). The ENV pages of the lead and the arp, their Live settings among them. Not a test of its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+set 63 20
+wait 600
+wav env-cells.wav
+key 14 down
+wait 1200
+key 14 up
+wait 1500
+set 85 100
+set 118 100
+key 14 down
+wait 2000
+key 14 up
+wait 3000
+set 85 -100
+set 118 -100
+key 14 down
+wait 1000
+key 14 up
+wait 1000
+tapkey 0
+tap ARP
+wait 2500
+set 119 70
+set 120 0
+wait 2500
+set 119 0
+set 120 200
+wait 2500
+tap ARP
+wait 1500
+wavstop
+tap ENV
+wait 400
+turn SELECT 3
+wait 400
+shot env-lead.png
+turn SELECT 1
+wait 400
+shot env-arp.png

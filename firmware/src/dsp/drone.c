@@ -77,7 +77,7 @@ static const dr_param_t PARAMS[DR_NPARAMS] = {
     {"Morph", 0, 100, 34}, {"Scene time", 0, 100, 40}, {"II out", 0, 3, 0}, {"Speaker", 0, 100, 0},
     {"Pitch lock", 0, 1, 1}, {"Movement", 0, 100, 50}, {"Feedback", 0, 100, 0}, {"Character", 0, 100, 0},
     {"Wander", 0, 100, 0}, {"Age", 0, 100, 0}, {"Shift move", 0, 2 * DR_SHIFT_MID, 2 * DR_SHIFT_MID}, {"Scale", 0, DR_NWSCALE - 1, 0},
-    {"Attack", -100, 100, 0}, {"Release", -100, 100, 0}, {"Glide", -100, 100, 0}, {"G5 depth", 0, 100, 70},
+    {"Attack", -100, 100, 0}, {"Release", -100, 100, 0}, {"Glide", -100, 100, 0}, {"Attack", -100, 100, 0},
     {"Dark-Bright", -100, 100, 0}, {"Thickness", -100, 100, 0}, {"Motion", -100, 100, 0}, {"Space", -100, 100, 0},
     {"D5 latch", 0, 100, 0}, {"E5 latch", 0, 100, 0}, {"F5 latch", 0, 100, 0}, {"G5 latch", 0, 100, 0},
     {"Type", 0, DR_NDLY - 1, DR_DLY_TAPE}, {"Length", 0, 100, 60}, {"Damp", 0, 100, 40}, {"Pressure", 0, 100, 50},
@@ -89,6 +89,7 @@ static const dr_param_t PARAMS[DR_NPARAMS] = {
     {"Sync", 0, 1, 1},
     {"Delay", 0, 200, 100}, {"Reverb", 0, 200, 100}, {"Delay", 0, 200, 100}, {"Reverb", 0, 200, 100},
     {"Delay", 0, 200, 100}, {"Reverb", 0, 200, 100},
+    {"Release", -100, 100, 0}, {"Attack", 0, 100, 0}, {"Pluck", 0, 200, 100},
 };
 const char *const DR_REV_NAME[DR_NREV] = {"Room", "Hall", "Cathedral", "Chorus hall", "Shimmer"};
 const char *const DR_DIV_NAME[DR_NDIV] = {"32 bars", "16 bars", "8 bars", "4 bars", "2 bars", "1 bar", "1/2", "1/4"};
@@ -649,14 +650,20 @@ void dr_param_text(int i, int v, char *b)
                 b++;
             copy_s(b, "Hz");
         }
-    } else if (i >= P_PAD_DLY && i <= P_ARP_REV) {   /* "100%" */
+    } else if ((i >= P_PAD_DLY && i <= P_ARP_REV) || i == P_ARP_PLUCK) {   /* "100%" */
         itoa_s(v, b);
         while (*b)
             b++;
         copy_s(b, "%");
-    } else if (i >= P_PAD_ATT && i <= P_PAD_GLIDE) {   /* "Snap" (its time), "x0.50", "x2.83" */
+    } else if (i == P_ARP_ATT) {                 /* "3ms" .. "300ms" */
+        itoa_s((int)(3.0f * fm_exp2f((float)v * 0.0664386f) + 0.5f), b);
+        while (*b)
+            b++;
+        copy_s(b, "ms");
+    } else if ((i >= P_PAD_ATT && i <= P_LEAD_ATT) || i == P_LEAD_REL) {   /* "Snap" (its time; the lead's Sound's),
+                                                                            * "x0.50", "x2.83" */
         if (!v)
-            copy_s(b, "Snap");
+            copy_s(b, i >= P_LEAD_ATT ? "Sound" : "Snap");
         else {
             const int c = (int)(100.0f * fm_exp2f((float)v * 0.02f) + 0.5f);
             *b++ = 'x';
@@ -1072,6 +1079,8 @@ static const ldkind_t LD_KIND[DR_LEAD_KINDS] = {
 typedef struct {
     float note, pitch, amp, fpk, fenv, vib, vph, ph[LD_N], ic1[LD_N], ic2[LD_N];
     float press, prt;                           /* the key's pressure 0 .. 1, gliding to prt */
+    float ia, ir;                               /* its Attack, Release (1 / s): its Sound's x P_LEAD_ATT, _REL, set
+                                                 * before the hand-over */
     int gate, kind;
 } ld_t;
 static ld_t ld __attribute__((aligned(32)));   /* the pad path's (dr_pad_run): written by the core that renders it,
@@ -1106,6 +1115,7 @@ static struct {
     float note[4], dec, g;                      /* the tones (ascending, MIDI); a note's decay per second; the level */
     float last;                                 /* the last note played (MIDI): a new chord goes on from it */
     float bright, shift, lg;                    /* a Preset's: octaves on the filter, the register (semitones), gain */
+    float ia, pk;                               /* its Attack (1 / s) and Pluck (octaves), set before the hand-over */
     uint32_t step, rnd;
     uint8_t on, play, nn, pat, div, bpm, len, next, live, wave, hl;   /* hl: last holds a note */
     uint8_t triad, rest, pend;                  /* rest: a rest between two chords; pend: a step fell in it */
@@ -3707,8 +3717,8 @@ static __attribute__((noinline)) void lead_run(uint32_t n)             /* into p
         vib = (K->vib * ld.vib * ld.vib * ld_vibk + 0.25f * pr) * fm_sinf(2.0f * FM_PI * ld.vph);   /* pressed: +25 c */
         ld.fpk += (0.45f - ld.fpk) * fm_minf(dt * (1.0f / 1.6f), 1.0f);   /* the swell settling */
         ld.fenv += ((ld.gate ? ld.fpk : 0.0f) - ld.fenv) * fm_minf(dt * (ld.gate ? 1.0f / 0.22f : 1.0f / 0.6f), 1.0f);
-        ld.amp = ld.gate ? ld.amp + (1.0f - ld.amp) * fm_minf(dt * (1.0f / K->att), 1.0f)
-                         : fm_maxf(ld.amp - ld.amp * dt * (1.0f / K->rel) - 1e-5f, 0.0f);
+        ld.amp = ld.gate ? ld.amp + (1.0f - ld.amp) * fm_minf(dt * ld.ia, 1.0f)
+                         : fm_maxf(ld.amp - ld.amp * dt * ld.ir - 1e-5f, 0.0f);
         da = (ld.amp - a) * (1.0f / (float)CR);
         fc = K->f0 * fm_exp2f(K->fenv * ld.fenv + (ld.pitch - 60.0f) * (1.0f / 24.0f) + 1.5f * pr);
         g = fm_tanf(FM_PI * fm_minf(fc, 0.4f * DR_SR) * (1.0f / DR_SR));
@@ -3944,12 +3954,12 @@ static __attribute__((noinline)) void arp_run(uint32_t n)
                 continue;
             live = 1;
             v->env = v->env > 1e-3f ? v->env - v->env * fm_minf(dt * ar.dec, 1.0f) : 0.0f;
-            v->amp = a + (v->env - a) * fm_minf(dt * (1.0f / 0.003f), 1.0f);   /* (a 3 ms attack, no click) */
+            v->amp = a + (v->env - a) * fm_minf(dt * ar.ia, 1.0f);   /* (its Attack: 3 ms at least, no click) */
             v->amp = v->amp < 1e-5f && v->env <= 0.0f ? 0.0f : v->amp;
             da = (v->amp - a) * inv;
-            fc = 440.0f * fm_exp2f((v->note - 69.0f) * (1.0f / 12.0f) + 1.0f + 3.0f * v->env + ar.bright);   /* an
+            fc = 440.0f * fm_exp2f((v->note - 69.0f) * (1.0f / 12.0f) + 1.0f + ar.pk * v->env + ar.bright);   /* an
                                                      * octave over the note (a Preset's brightness moves it), up to
-                                                     * four as it's plucked; never over 5 kHz */
+                                                     * four as it's plucked (Pluck 100 %); never over 5 kHz */
             g = fm_tanf(FM_PI * fm_minf(fc, 5000.0f) * (1.0f / DR_SR));
             a1 = 1.0f / (1.0f + g * (g + 1.3f));
             a2 = g * a1;
@@ -4756,6 +4766,10 @@ static void arp_follow(void)                     /* the arp's tones and its beat
 static void pad_follow(void)
 {
     arp_follow();
+    ar.ia = par[P_ARP_ATT] ? 1.0f / (0.003f * fm_exp2f((float)par[P_ARP_ATT] * 0.0664386f)) : 1.0f / 0.003f;
+    ar.pk = par[P_ARP_PLUCK] == 100 ? 3.0f : 0.03f * (float)par[P_ARP_PLUCK];
+    ld.ia = 1.0f / (LD_KIND[ld.kind].att * pad_tf(P_LEAD_ATT));
+    ld.ir = 1.0f / (LD_KIND[ld.kind].rel * pad_tf(P_LEAD_REL));
     const float dk = (float)base[P_DARK] * 0.01f, mo = (float)base[P_MOTION] * 0.01f;
     const float depth = mo >= 0.0f ? 4.0f + 8.0f * mo : 4.0f * (1.0f + mo);
     if (PAD_KIND[pad_kind].force > 0.0f) {      /* Bowed: DARK plays the bow (Frej, 2026-12-01), pp toward the

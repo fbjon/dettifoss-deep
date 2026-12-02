@@ -32,6 +32,33 @@ int plat_store_save(uint32_t obj, const void *src, uint32_t len)
 
 #include "../../firmware/src/app/project.c"
 
+/* the layouts from 41 on, with fewer values a sound (project.c reads them by their count) */
+#define OLD_PROJ(np)                                                                                                    \
+    struct {                                                                                                            \
+        uint32_t magic, format;                                                                                         \
+        int16_t par[np];                                                                                                \
+        uint8_t leds, bank, mtime;                                                                                      \
+        uint8_t gkey_old[4];                                                                                            \
+        uint8_t seen[2];                                                                                                \
+        int8_t tun_off[3];                                                                                              \
+        uint8_t rsv[4];                                                                                                 \
+        uint16_t scene_used;                                                                                            \
+        int16_t scene[NSCENES][np];                                                                                     \
+        player_t pl;                                                                                                    \
+    }
+#define OLD_BANK(n, np)                                                                                                 \
+    struct {                                                                                                            \
+        uint32_t magic, format;                                                                                         \
+        uint16_t used, rsv;                                                                                             \
+        int16_t scene[n][np];                                                                                           \
+    }
+typedef OLD_PROJ(NP46) proj_v46_t;
+typedef OLD_BANK(NSCENES, NP46) bank_v46_t;
+typedef OLD_BANK(NPLAY, NP46) bank8_v46_t;
+typedef OLD_PROJ(NP47) proj_v47_t;
+typedef OLD_BANK(NSCENES, NP47) bank_v47_t;
+typedef OLD_BANK(NPLAY, NP47) bank8_v47_t;
+
 /* a project as 23-31 saved it: 98 values a sound (before the delay's drive) */
 static void store_v31(const project_t *p)
 {
@@ -88,7 +115,7 @@ int main(void)
     const int16_t *a1, *a12, *b1, *b4;
     old_project(19u);
     check("a 0.1 project loads", project_load() == 0);
-    check("now format 47, on bank A", proj.format == 47u && PROJ_FORMAT == 47u && proj.bank == 0 && proj.mtime == MTIME_DEF);
+    check("now format 48, on bank A", proj.format == 48u && PROJ_FORMAT == 48u && proj.bank == 0 && proj.mtime == MTIME_DEF);
     check("a value 0.1 didn't have (Weight's depth) at its default", proj.par[P_PAD_ATT] == dr_param_info(P_PAD_ATT)->def);
     check("its sound is kept", proj.par[DR_GP(0, GP_PITCH)] == 4321);
     check("Colour pink (1) becomes 100, white stays 0",
@@ -595,8 +622,8 @@ int main(void)
                                                  scene_has(0, 1) && scene_has(1, 2));
         check("... the Tuning 12-tone, no offsets (39, 2026-10-30)", proj.par[P_TUNING] == DR_TUN_12 &&
               scene_get(1, 2)[P_TUNING] == DR_TUN_12 && !proj.tun_off[0] && !proj.tun_off[1] && !proj.tun_off[2]);
-        check("... and saved as 47", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 47u &&
-                                     ((const bank_t *)store[OBJ_BANKB])->format == 47u);
+        check("... and saved as 48", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 48u &&
+                                     ((const bank_t *)store[OBJ_BANKB])->format == 48u);
     }
     {   /* 40: the Tunings reordered, simplest to richest (Evan, 2026-10-30): a 39 sound keeps its Tuning */
         static proj_v40_t o;
@@ -631,8 +658,8 @@ int main(void)
         check("... each keeps its Tuning: LMY, Shruti, Harmonics", proj.par[P_TUNING] == DR_TUN_LMY &&
               scene_get(0, 0) && scene_get(0, 0)[P_TUNING] == DR_TUN_SHRUTI && scene_get(1, 1) &&
               scene_get(1, 1)[P_TUNING] == DR_TUN_HARM);
-        check("... and saved as 47", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 47u &&
-                                     ((const bank_t *)store[OBJ_BANKB])->format == 47u);
+        check("... and saved as 48", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 48u &&
+                                     ((const bank_t *)store[OBJ_BANKB])->format == 48u);
     }
     {   /* 41: Tune in Hz, Sync (Evan, 2026-11-01): a 40 Tune in cents becomes the nearest 0.1 Hz; Sync on */
         static proj_v40_t o;
@@ -669,8 +696,8 @@ int main(void)
               scene_get(0, 0)[P_TUNE] == 129 && scene_get(1, 3)[P_TUNE] == -125);
         check("... Sync on, the fine tuning kept", proj.par[P_CLK_SYNC] == 1 && scene_get(1, 3)[P_CLK_SYNC] == 1 &&
                                                    proj.tun_off[1] == 7);
-        check("... and saved as 47", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 47u &&
-                                     ((const bank_t *)store[OBJ_BANKB])->format == 47u);
+        check("... and saved as 48", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 48u &&
+                                     ((const bank_t *)store[OBJ_BANKB])->format == 48u);
     }
     {   /* 43: the LFO rate 0..152, every second from 100 s to 10 s (Evan, 2026-11-07): a 41 rate (the project) and a 42
          * one (bank B, #78's test build) become the nearest step of the same speed */
@@ -710,8 +737,8 @@ int main(void)
         check("... 26 s is 74, 50 s 50, 0.53 Hz 106, 70 Hz 152", proj.par[P_LFO_RATE] == 74 &&
               scene_get(0, 0)[P_LFO_RATE] == 50 && scene_get(1, 3)[P_LFO_RATE] == 106 && scene_get(1, 4)[P_LFO_RATE] == 152);
         check("... the rest kept", proj.tun_off[1] == 7 && proj.par[P_TUNE] == 0 && scene_get(1, 3)[P_CLK_SYNC] == 1);
-        check("... and saved as 47", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 47u &&
-                                     ((const bank_t *)store[OBJ_BANKB])->format == 47u);
+        check("... and saved as 48", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 48u &&
+                                     ((const bank_t *)store[OBJ_BANKB])->format == 48u);
     }
     {   /* format 43 (Evan, 2026-11-08): the LFO on X-Wave and the resonance turns at their ends, its depth 100 their
          * whole range; a saved sound keeps the range it reached */
@@ -767,8 +794,8 @@ int main(void)
                scene_get(BANK_D, 1)[DR_GP(1, GP_FLFO_DEPTH)]);
         check("... Movement 0 converted as at 50 (X-Wave 40 is 57), a negative send on both LFOs keeps its sign (-30 is -50)",
               scene_get(BANK_D, 1)[DR_GP(0, GP_OLFO_DEPTH)] == 57 && scene_get(BANK_D, 1)[DR_GP(1, GP_FLFO_DEPTH)] == -50);
-        check("... and saved as 47, D too", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 47u &&
-                                              ((const bank8_t *)store[BANKX_OBJ[0]])->format == 47u);
+        check("... and saved as 48, D too", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 48u &&
+                                              ((const bank8_t *)store[BANKX_OBJ[0]])->format == 48u);
     }
     {   /* 0.3's eight banks (Evan, 2026-11-07): D, E, F yours, keys 1-8, an object each; the Presets' second bank
          * P9-P16 on keys 1-8, fixed; a new FM-1's C and F empty (nothing copied into them) */
@@ -867,6 +894,62 @@ int main(void)
         check("... the parts' sends (new in 47) as the drones', the player's settings kept after the shorter scenes",
               proj.par[P_PAD_DLY] == 100 && proj.par[P_ARP_REV] == 100 && scene_get(0, 0)[P_LEAD_DLY] == 100 &&
               proj.pl.snap == 77);
+    }
+    {   /* 47: 118 values a sound; the lead's attack's slot held G5's old depth (70); D, B and the player's settings
+         * after the shorter sounds */
+        static proj_v47_t o;
+        static bank_v47_t bb;
+        static bank8_v47_t bx;
+        int i, k;
+        memset(store_n, 0, sizeof store_n);
+        project_defaults();
+        memset(&o, 0, sizeof o);
+        o.magic = PROJ_MAGIC;
+        o.format = 47u;
+        o.mtime = MTIME_DEF;
+        o.bank = 2;
+        for (k = 0; k < NP47; k++)
+            o.par[k] = o.scene[3][k] = dr_param_info(k)->def;
+        o.par[P_LEAD_ATT] = o.scene[3][P_LEAD_ATT] = 70;
+        o.par[P_PAD_REV] = 150;
+        o.scene[3][P_ARP_DLY] = 20;
+        o.scene_used = 1u << 3;
+        o.tun_off[2] = -5;
+        o.pl.set = PLAYER_SET;
+        o.pl.alen = 66;
+        memcpy(store[OBJ_PROJ], &o, sizeof o);
+        store_n[OBJ_PROJ] = (int)sizeof o;
+        memset(&bb, 0, sizeof bb);
+        bb.magic = BANK_MAGIC;
+        bb.format = 47u;
+        bb.used = 1u << 11;
+        for (k = 0; k < NP47; k++)
+            bb.scene[11][k] = dr_param_info(k)->def;
+        bb.scene[11][P_LEAD_DLY] = 180;
+        memcpy(store[OBJ_BANKB], &bb, sizeof bb);
+        store_n[OBJ_BANKB] = (int)sizeof bb;
+        memset(&bx, 0, sizeof bx);
+        bx.magic = BANK_MAGIC;
+        bx.format = 47u;
+        bx.used = 1u << 7;
+        for (i = 0; i < NPLAY; i++)
+            for (k = 0; k < NP47; k++)
+                bx.scene[i][k] = dr_param_info(k)->def;
+        bx.scene[7][P_ARP_REV] = 0;
+        memcpy(store[BANKX_OBJ[0]], &bx, sizeof bx);
+        store_n[BANKX_OBJ[0]] = (int)sizeof bx;
+        check("a format-47 project loads", project_load() == 0 && proj.format == PROJ_FORMAT);
+        check("... its sends kept, the lead's attack its Sound's, the new values their defaults",
+              proj.par[P_PAD_REV] == 150 && proj.par[P_LEAD_ATT] == 0 && proj.par[P_ARP_PLUCK] == 100 &&
+              scene_has(0, 3) && scene_get(0, 3)[P_ARP_DLY] == 20 && scene_get(0, 3)[P_LEAD_ATT] == 0 &&
+              scene_get(0, 3)[P_LEAD_REL] == 0);
+        check("... B12 and D8 from their own objects", scene_has(1, 11) && scene_get(1, 11)[P_LEAD_DLY] == 180 &&
+              scene_has(BANK_D, 7) && scene_get(BANK_D, 7)[P_ARP_REV] == 0 && !scene_has(BANK_D, 6));
+        check("... the player's settings and the fine tuning kept", proj.pl.alen == 66 && proj.tun_off[2] == -5 &&
+              proj.bank == 2);
+        check("... and saved as 48", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 48u &&
+                                     ((const bank_t *)store[OBJ_BANKB])->format == 48u &&
+                                     ((const bank8_t *)store[BANKX_OBJ[0]])->format == 48u);
     }
     printf("project: %s\n", fails ? "FAILED" : "all ok");
     return fails != 0;

@@ -91,6 +91,7 @@ static int live_page(void);                   /* ... the knobs' page (SELECT), 0
 static const char *live_page_name(void);      /* ... its name ("CHORDS"), and how many */
 static int live_npage(void);
 static void lk_live_card(int i, int32_t x, int32_t cx, int on);
+static void lk_live_card_at(int pk, int32_t x, int32_t cx, int on);
 static const felucca_font_t *lk_name_font(const char *s);
 static void lk_grid_card(int i, int32_t cx)    /* the grid: a knob not built yet, named, "N/A" */
 {
@@ -2812,7 +2813,7 @@ static void lk_values(void)
                             (uint32_t)gpar(VIEW_KNOB[ui.view][i].g, GP_OLFO_DEST) << 8 |
                             (uint32_t)gpar(VIEW_KNOB[ui.view][i].g, GP_FLFO_DEST) << 9);
     }
-    h = hash(h, ui.view == V_LIVE ? live_sig() : 0u);
+    h = hash(h, ui.view == V_LIVE || ui.view == V_GRID ? live_sig() : 0u);
     h = hash(h, (uint32_t)(uint8_t)ui.gjob | (uint32_t)ui.gi << 8);
     h = hash(h, (uint32_t)clk.shown | (uint32_t)clk.following << 12 | (uint32_t)(dr_ext_spb > 0.0f) << 13);   /* Sync */
     h = hash(h, (uint32_t)proj.par[P_MOVE] | (uint32_t)proj.par[P_XMOD] << 8 | (uint32_t)proj.par[P_LFO_RMOD_SRC] << 12 |
@@ -2839,6 +2840,8 @@ static void lk_values(void)
         if (p < 0) {
             if (ui.view == V_LIVE)             /* the Live page's other pages */
                 lk_live_card((int)i, x, cx, on);
+            else if (ui.view == V_GRID && grid_live((int)i) >= 0)   /* a grid knob that is a Live page's */
+                lk_live_card_at(grid_live((int)i), x, cx, on);
             else if (ui.view == V_GRID)        /* a grid knob with nothing behind it yet */
                 lk_grid_card((int)i, cx);
             continue;

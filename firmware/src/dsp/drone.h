@@ -135,7 +135,8 @@ enum {
     P_PAD_ATT,                      /* how long a pad's change comes in */
     P_PAD_REL,                      /* ... and the old notes let go (a rest too) */
     P_PAD_GLIDE,                    /* ... and a wash or legato slides to the new notes */
-    P_GD_3,                         /* unused since 2026-10-18 (G5's depth then: now DR_GEST_DEPTH) */
+    P_LEAD_ATT,                     /* the lead's attack, as the pad's times: x0.25 .. x4 its Sound's (PROJ_FORMAT 48;
+                                     * G5's old depth's slot) */
     /* THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys'
      * times, unused since 2026-10-18, so a sound takes no more room) */
     P_DARK,                         /* DARK-BRIGHT: the filters closed (down to 2.5 octaves) or opened, the waves softer or
@@ -177,6 +178,10 @@ enum {
     P_PAD_DLY, P_PAD_REV,
     P_LEAD_DLY, P_LEAD_REV,
     P_ARP_DLY, P_ARP_REV,
+    /* THE LEAD'S AND THE ARP'S ENVELOPES (PROJ_FORMAT 48) */
+    P_LEAD_REL,                     /* the lead's release, x0.25 .. x4 its Sound's (-100..100, 0 its own) */
+    P_ARP_ATT,                      /* the arp's attack, 0..100: 3 ms (a pluck) .. 300 ms (each note swelling in) */
+    P_ARP_PLUCK,                    /* how far its filter opens as a note is plucked, 0..200 % (100: three octaves) */
     DR_NPARAMS
 };
 
