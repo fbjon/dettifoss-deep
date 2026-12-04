@@ -1048,6 +1048,7 @@ int project_load(void)
             widen(proj.scene[i], ld_at(offsetof(project_t, scene) + (size_t)i * sizeof(int16_t) * DR_NPARAMS, 1 + i, from),
                   from);
         memcpy(&proj.pl, ld_at(offsetof(project_t, pl), 1 + NSCENES, from), sizeof proj.pl);
+        memcpy(&proj.pg, ld_at(offsetof(project_t, pg), 1 + NSCENES, from), sizeof proj.pg);
     } else if (from == 39u || from == 40u) {   /* 39, 40: 111 values a sound (Tune in cents; 39 the Tunings in
                                                 * their old order) */
         const proj_v40_t *o = &ld.o40;

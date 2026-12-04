@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): writing the progression. On the Live page C, SAVE (a sixth step after
+# the demo's five), then Am with its voicing moved (Height up), SAVE; the progression stepped through to them; EDIT:
+# back to step 3, Fm tried there and SAVEd over it, step 4 taken out (SEL + SAVE); EDIT again, and the steps played.
+# The Live page with its "+ SAVE", the progression, its steps edited. Not a test of its own.
+notips
+tap PLAY
+wait 1500
+wav prog-edit.wav
+tapkey 7
+wait 1500
+shot prog-live.png
+tap SAVE
+wait 600
+tapkey 13
+tapkey 4
+wait 600
+kpage 1
+turn K2 3
+kpage 0
+wait 1200
+tap SAVE
+wait 600
+tap HOME
+wait 400
+tapkey 0
+wait 1500
+tapkey 0
+wait 1500
+tapkey 0
+wait 1500
+tapkey 0
+wait 1500
+tapkey 0
+wait 1500
+tapkey 0
+wait 1500
+shot prog-steps.png
+tap EDIT
+wait 400
+turn SELECT -3
+wait 1500
+tapkey 0
+wait 1500
+shot prog-edit.png
+tap SAVE
+wait 600
+tap SEL+SAVE
+wait 600
+shot prog-cut.png
+tap EDIT
+wait 400
+tapkey 0
+wait 1500
+tapkey 0
+wait 1500
+shot prog-after.png
+wavstop

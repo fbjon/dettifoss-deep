@@ -236,6 +236,9 @@ static void live_arp_knob(int i, int32_t e);
 static void live_home(void);
 static void live_oct(int up);
 static void live_page_turn(int32_t e);
+static int live_save(int sel);
+static int live_prog(void);
+static void live_edit(void);
 static int live_page(void);
 static void live_run(void);
 static void live_restore(void);
@@ -1725,7 +1728,9 @@ static void button(int b)                              /* the other buttons, on 
 {
     switch (b) {
     case B_SAVE:
-        if (ui.btn >> B_SEL & 1u) {                    /* SEL + SAVE: undo (v0.3) */
+        if (ui.view == V_LIVE && live_save((int)(ui.btn >> B_SEL & 1u))) {   /* the progression's steps (live.c) */
+            ui.btn_used |= ui.btn & 1u << B_SEL;
+        } else if (ui.btn >> B_SEL & 1u) {             /* SEL + SAVE: undo (v0.3) */
             ui.btn_used |= 1u << B_SEL;
             scene_undo();
         } else {
@@ -2181,6 +2186,12 @@ static void input(void)
                                                         * HOME), till the sound has a page of its own */
             ui.btn_used |= 1u << B_SEL | m;
             page_down((int)i);
+        } else if (i == B_EDIT && ui.view == V_LIVE && live_prog()) {   /* EDIT on the progression: its steps
+                                                        * edited (live.c) */
+            if (btn & m)
+                ui.btn_used &= ~m;
+            else if (!(ui.btn_used & m))
+                live_edit();
         } else if (i == B_ARP && ui.view == V_LIVE) {  /* ARP on the Live page: a tap the arp on / off; held, its
                                                         * knobs (live.c) */
             if (btn & m)
@@ -2273,7 +2284,9 @@ static void input(void)
             if (!save_dn)
                 save_dn = plat_ms() | 1u;
             if (plat_ms() - save_dn >= HOLD_MS && !(ui.btn_used >> B_SAVE & 1u)) {
-                if (btn >> B_SEL & 1u)
+                if (ui.view == V_LIVE)                 /* (a tap: the progression's step, live.c) */
+                    say_c("LET GO: SAVE", "THE PROJECT", K_GOLD);
+                else if (btn >> B_SEL & 1u)
                     say_c("LET GO: UNDO", 0, K_GOLD);
                 else
                     say_c(BANK_IS_PRESETS(proj.bank) ? "PRESETS ARE FIXED" : "KEY: STORE", "LET GO: SAVE", K_GOLD);

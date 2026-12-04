@@ -83,6 +83,21 @@ typedef struct {                         /* THE PLAYER'S SETTINGS on the Live pa
                                          * (0, so a project from before them loads as it sounded); -31 off */
 } player_t;
 
+#define PG_MAX 16                        /* a progression's steps at most */
+typedef struct {                         /* A STEP OF THE PROGRESSION, as it was played (live.c): */
+    uint16_t m;                          /* its pitch classes over its root (bit 0 the root) */
+    uint8_t r;                           /* ... its root, a pitch class (C 0) */
+    int8_t b;                            /* ... its bass, MIDI */
+    int8_t h, s;                         /* ... the voicing it was saved with: Height (the top note, MIDI, the octave in
+                                          * it) and Spread; h 0: none, the knobs' and the octave's as they are */
+} pg_step_t;
+typedef struct {                         /* THE PROGRESSION (live.c): a project from before it loads with set 0 and
+                                          * starts with the demo's */
+    uint8_t set, n;
+    pg_step_t st[PG_MAX];
+} prog_t;
+#define PROG_SET 1u
+
 typedef struct {
     uint32_t magic, format;
     int16_t par[DR_NPARAMS];             /* drone.h parameters */
@@ -100,6 +115,7 @@ typedef struct {
     uint16_t scene_used;                 /* bank A: bit n, scene n holds a sound */
     int16_t scene[NSCENES][DR_NPARAMS];  /* bank A: every parameter, recalled but for the room's settings */
     player_t pl;                         /* (after the scenes: a project from before them is shorter) */
+    prog_t pg;                           /* (after those: the same) */
 } project_t;
 #define PLAYER_SET 3u                    /* (1: saved before the lead's, which start as the defaults; 2: before the
                                           * arp's nineteen pattern kinds) */

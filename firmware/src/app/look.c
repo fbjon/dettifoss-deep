@@ -113,7 +113,7 @@ static void lk_page_name(int v, char *name)
         return;
     }
     if (v == V_LIVE && live_prog()) {
-        scopy(name, "PROGRESSION");
+        scopy(name, live_prog() > 1 ? "EDIT STEPS" : "PROGRESSION");
         return;
     }
     if (v == V_LIVE) {                         /* "LIVE Q" */
