@@ -120,8 +120,8 @@ static void c2_start(void)                          /* power-on, before the audi
     fm1_cpu1_bar_build(id);                         /* a bar a crash set for an earlier build is lifted */
     if (!bootguard.failed && !safe_mode)            /* not after a failed start: one core */
         c2.two = fm1_cpu1_start() == 0;
-    if (c2.two)
-        dr_pad_hooks(c2_pad_hand, c2_pad_wait);
+    dr_pad_hooks(c2_pad_hand, c2_pad_wait);         /* on one core too: the hand-over fails, and the pad's voices
+                                                     * rest (they don't fit beside the drones on the first core) */
 }
 
 static int c2_hand_over(void)                       /* the audio block's start: a test job, if one is asked for */
@@ -421,6 +421,7 @@ static int rx_index(uint32_t obj)                   /* obj's place in the journa
 static void rx_run(void)                            /* the main loop: the answer, the minute, the restart */
 {
     if (rx_restart && fm1_ms >= rx_restart) {
+        bootguard.pending = 0;                      /* meant: not a failed start, however soon after the last */
         fm1_reboot();
     } else if (rx_asking) {
         int a = ui_restore_answer();
@@ -529,6 +530,7 @@ static void backup_cmd(uint32_t cmd, const uint8_t *b, uint32_t n)
         }
     } else if (cmd == 0x73u) {
         fm1_delay_ms(50);                           /* the reply to the last commit out first */
+        bootguard.pending = 0;
         fm1_reboot();
     }
 }
@@ -717,6 +719,16 @@ static void fm1_main(void)
             }
         }
         plat_pressure_poll();
+#if OM_CPU2
+        {   /* on one core (a failed start, or the second core dropped while playing) the pad's voices rest: said
+             * once the splash is gone, and each minute after, with the cure */
+            static uint32_t said;
+            if ((!c2.two || fm1_cpu1_gave_up) && fm1_ms > 4000u && (!said || fm1_ms - said > 60000u)) {
+                ui_say("SECOND CORE IS OFF", "NO PAD: TURN OFF AND ON");
+                said = fm1_ms;
+            }
+        }
+#endif
         {   /* OCT- + OCT+ held 5 s: update mode (Felucca's, unchanged) */
             static uint32_t t0, shown;
             uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);
