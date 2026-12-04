@@ -653,6 +653,16 @@ static void fm1_main(void)
             }
         }
         plat_pressure_poll();
+#if OM_CPU2
+        {   /* on one core (a failed start, or the second core dropped while playing) the pad's voices rest: said
+             * once the splash is gone, and each minute after, with the cure */
+            static uint32_t said;
+            if ((!c2.two || fm1_cpu1_gave_up) && fm1_ms > 4000u && (!said || fm1_ms - said > 60000u)) {
+                ui_say("SECOND CORE IS OFF", "NO PAD: TURN OFF AND ON");
+                said = fm1_ms;
+            }
+        }
+#endif
         {   /* OCT- + OCT+ held 5 s: update mode (Felucca's, unchanged) */
             static uint32_t t0, shown;
             uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);
