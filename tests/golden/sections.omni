@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# the same-samples check (tools/same_samples.py): sections and the song. On the song SEL + G4: section B (empty); on
+# the same-samples check (tools/same_samples.py): sections and the song. On the song SEL + F#4: section B (empty); on
 # the Live page F and G SAVEd into it; SEL + EDIT: the song's order, A A B and a stop after B (F3); the song played
 # through from A to B. The song with B's line, the song's order edited, the song at A's second time and in B. Not a
 # test of its own.
@@ -10,7 +10,7 @@ wav sections.wav
 tap HOME
 wait 400
 press SEL
-tapkey 14
+tapkey 13
 release SEL
 wait 600
 shot sec-empty.png
@@ -37,7 +37,7 @@ tap SAVE
 wait 400
 tap SAVE
 wait 400
-tapkey 14
+tapkey 13
 wait 800
 tap SAVE
 wait 400
@@ -61,6 +61,8 @@ wait 1000
 tapkey 0
 wait 1000
 shot sec-a-again.png
+tapkey 0
+wait 1000
 tapkey 0
 wait 1000
 tapkey 0

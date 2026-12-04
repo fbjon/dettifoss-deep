@@ -59,8 +59,8 @@ typedef struct { int8_t root; uint8_t mods; } pg_chord_t;
 static const pg_chord_t PG_DEMO[] = {{7, 0}, {4, 1u << LM_MIN}, {0, 1u << LM_MIN | 1u << LM_MAJ7}, {2, 1u << LM_MIN | 1u << LM_7},
                                      {7, 1u << LM_MIN | 1u << LM_7}};   /* (as roots and modifiers: pg_demo) */
 #define PG_NDEMO ((int)(sizeof PG_DEMO / sizeof PG_DEMO[0]))
-#define ST proj.pg.st                           /* every section's steps, one after another */
-#define PG_N ((int)proj.pg.secn[lv.sec])       /* the section's (the one played or edited) */
+#define ST song.st                           /* every section's steps, one after another */
+#define PG_N ((int)song.secn[lv.sec])       /* the section's (the one played or edited) */
 #define PG (&ST[sec0(lv.sec)])
 #define SG(i) (sec0(lv.sec) + (i))              /* its step i, in ST */
 
@@ -76,8 +76,8 @@ static struct {
     int16_t note[4];                           /* the chord's notes as sent, MIDI: bass, fifth, third, extension */
     uint8_t prog;                              /* the progression's page */
     uint8_t hold;                              /* ... its way: 0 REST (held, released), 1 HOLD (held, played) */
-    int8_t step;                               /* the step sounding (or last sounded), -1 none yet */
-    int16_t to;                                /* the step a held key goes to (pg_pos), -1 none */
+    int16_t step;                              /* the step sounding (or last sounded), -1 none yet */
+    int32_t to;                                /* the step a held key goes to (pg_pos), -1 none */
     uint8_t rest;                              /* the chord released */
     int8_t pbass;                              /* ... a bass held under it (a root key), -1 none */
     int16_t pnote;                             /* ... its note, MIDI, at no octave shift: it stays put */
@@ -104,10 +104,10 @@ static struct {
     uint8_t lglide, lvib, lpr;                 /* ... its Glide (10 ms), Vibrato, Press (%) */
     int8_t mix[4];                             /* the Mix page: the drones', pad's, lead's, arp's levels (dB, -31 off) */
     uint8_t edit;                              /* the song edited: 1 a section's steps (EDIT; the keys play chords as Live's),
-                                                * 2 its order (SEL + EDIT; the white keys F4 .. F5 its sections) */
-    int8_t cur;                                /* ... the step or place edited (0 .. n, n: a new one after the last) */
-    uint8_t sec;                               /* the section played (and SAVE's), 0 A .. 7 H */
-    int8_t si;                                 /* ... its place in the song, -1 none */
+                                                * 2 its order (SEL + EDIT; the keys F4 .. E5 its sections) */
+    int16_t cur;                               /* ... the step or place edited (0 .. n, n: a new one after the last) */
+    uint8_t sec;                               /* the section played (and SAVE's), 0 A .. 11 L */
+    int16_t si;                                /* ... its place in the song, -1 none */
     uint8_t pick;                              /* the song's order edited: the section tried */
     uint16_t cm;                               /* the chord sent last: its pitch classes over its root (lv_place) */
     uint8_t cr;                                /* ... its root, a pitch class */
@@ -340,17 +340,17 @@ static void lv_notes_qr(void)
     lv_place(lv_rot(pcs, r), r, b);
 }
 
-static int8_t pg_at = -1;                      /* the step lv_notes places (pg_load; in ST), -1 none */
+static int16_t pg_at = -1;                      /* the step lv_notes places (pg_load; in ST), -1 none */
 static int sec0(int s)                         /* section s's first step in ST */
 {
     int i, n = 0;
     for (i = 0; i < s; i++)
-        n += proj.pg.secn[i];
+        n += song.secn[i];
     return n;
 }
 static void lv_notes(void)                     /* the chord's notes to the drones (taken up by dr_chord_go / a rest) */
 {
-    if (lv.prog && pg_at >= 0 && pg_at < proj.pg.n) {   /* a step of a section (played, or tried while the song is
+    if (lv.prog && pg_at >= 0 && pg_at < song.n) {   /* a step of a section (played, or tried while the song is
                                                 * edited): as it was played (a step saved without its voicing: in the
                                                 * octave of now) */
         const pg_step_t *st = &ST[pg_at];
@@ -398,46 +398,48 @@ static void pg_load(int g)                     /* step g (in ST) as the chord (i
     lv.root = (int8_t)((ST[g].r + 7) % 12);    /* (its root's key, F3 .. E4) */
     lv.bass = lv.pbass;
     pg_voicing(g);
-    pg_at = (int8_t)g;
+    pg_at = (int16_t)g;
     lv_notes();
 }
-/* WHERE THE SONG GOES: a place as one number, (the song's place + 1) * 512 + section * 64 + step. With places in the
+/* WHERE THE SONG GOES: a place as one number, ((the song's place + 1) * 16 + section) * 256 + step. With places in the
  * song, the last step of one goes on to the first of the next (an empty section skipped; from the last, round to
  * the first); with none, round the section played */
-#define POS(si, s, i) (((si) + 1) * 512 + (s) * 64 + (i))
+#define POS(si, s, i) ((((si) + 1) * 16 + (s)) * 256 + (i))
+#define POS_SEC(pos) ((pos) >> 8 & 15)
+#define POS_STEP(pos) ((pos) & 255)
 static int pg_song_at(int s)                   /* the song's first place of section s, -1 none */
 {
     int i;
-    for (i = 0; i < proj.pg.nsong; i++)
-        if ((proj.pg.song[i] & 7u) == (unsigned)s)
+    for (i = 0; i < song.nplace; i++)
+        if ((song.place[i] & SONG_SEC) == (unsigned)s)
             return i;
     return -1;
 }
 static int pg_pos(int dir)                     /* the step after (dir 1) or before (-1) the one played, -1 none */
 {
-    const int ns = proj.pg.nsong, n = PG_N;
+    const int ns = song.nplace, n = PG_N;
     int si = lv.si, i, k;
     if (n && lv.step >= 0 && lv.step + dir >= 0 && lv.step + dir < n)
         return POS(si, lv.sec, lv.step + dir);
     if (!ns)
         return n ? POS(-1, lv.sec, lv.step < 0 || dir > 0 ? 0 : n - 1) : -1;
-    if (si < 0 || si >= ns || (proj.pg.song[si] & 7u) != lv.sec) {   /* (not on the song's way: from the start) */
+    if (si < 0 || si >= ns || (song.place[si] & SONG_SEC) != lv.sec) {   /* (not on the song's way: from the start) */
         si = -1;
         dir = 1;
     }
     for (k = 0; k < ns; k++) {
         si = ((si < 0 ? -1 : si) + dir + ns) % ns;
-        i = proj.pg.song[si] & 7;
-        if (proj.pg.secn[i])
-            return POS(si, i, dir > 0 ? 0 : proj.pg.secn[i] - 1);
+        i = song.place[si] & SONG_SEC;
+        if (song.secn[i])
+            return POS(si, i, dir > 0 ? 0 : song.secn[i] - 1);
     }
     return -1;
 }
 static void pg_place(int pos)                  /* the song at place pos (the screen's: what plays) */
 {
-    lv.si = (int8_t)(pos / 512 - 1);
-    lv.sec = (uint8_t)(pos / 64 % 8);
-    lv.step = (int8_t)(pos % 64);
+    lv.si = (int16_t)((pos >> 12) - 1);
+    lv.sec = (uint8_t)POS_SEC(pos);
+    lv.step = (int16_t)POS_STEP(pos);
 }
 static void pg_go(int pos)                     /* the step at pos in */
 {
@@ -461,17 +463,17 @@ static void pg_rest(int pos)                   /* released, the drones moving to
         return;
     for (i = 0; i < 4; i++)
         was[i] = lv.note[i];
-    pg_load(sec0(pos / 64 % 8) + pos % 64);
+    pg_load(sec0(POS_SEC(pos)) + POS_STEP(pos));
     for (i = 0; i < 4; i++)                    /* (the screen still shows the chord resting) */
         lv.note[i] = was[i];
     dr_chord_rest(lv.snap, lv.pbass >= 0);     /* (a held bass sounds on through it) */
     lv.rest = 1;
 }
-static void pg_jump(int s)                     /* SEL + a white key, F4 .. F5: section s (its first step) */
+static void pg_jump(int s)                     /* SEL + a key, F4 .. E5: section s (its first step) */
 {
     char t[16];
     lv.sec = (uint8_t)s;
-    lv.si = (int8_t)pg_song_at(s);
+    lv.si = (int16_t)pg_song_at(s);
     lv.to = -1;
     scopy(t, "SECTION ");
     t[8] = (char)('A' + s);
@@ -509,7 +511,7 @@ static void pg_lead_off(void)                  /* the page left: the lead let go
     if (lv.lnote)
         dr_lead(lv.lnote * 100, 0);
 }
-static const uint8_t SEC_K[SEC_N] = {12, 14, 16, 17, 19, 21, 23, 24};   /* F4 .. F5: the sections, A .. H */
+#define SEC_K0 12                              /* F4 .. E5: the sections, A .. L */
 static void pg_keys(uint32_t keys, uint32_t ch)
 {
     int k;
@@ -518,10 +520,10 @@ static void pg_keys(uint32_t keys, uint32_t ch)
         ui.btn_used |= 1u << B_SEL;
         ch &= ~(1u << LV_BASS_K);              /* (not a lead note) */
     }
-    for (k = 0; k < SEC_N && (ui.btn >> B_SEL & 1u); k++)   /* SEL + F4 .. F5: to a section */
-        if (ch >> SEC_K[k] & 1u) {
-            ch &= ~(1u << SEC_K[k]);           /* (not a lead note) */
-            if (keys >> SEC_K[k] & 1u) {
+    for (k = 0; k < SEC_N && (ui.btn >> B_SEL & 1u); k++)   /* SEL + F4 .. E5: to a section */
+        if (ch >> (SEC_K0 + k) & 1u) {
+            ch &= ~(1u << (SEC_K0 + k));           /* (not a lead note) */
+            if (keys >> (SEC_K0 + k) & 1u) {
                 ui.btn_used |= 1u << B_SEL;
                 pg_jump(k);
             }
@@ -552,7 +554,7 @@ static void pg_keys(uint32_t keys, uint32_t ch)
                 }
                 continue;
             }
-            lv.to = (int16_t)pg_pos(dir);
+            lv.to = (int32_t)pg_pos(dir);
             if (lv.to < 0)                     /* no steps yet: SAVE them on the Live page */
                 continue;
             if (lv.hold)
@@ -561,7 +563,7 @@ static void pg_keys(uint32_t keys, uint32_t ch)
                 pg_rest(lv.to);
         } else if (lv.to >= 0) {               /* let go */
             if (lv.hold) {
-                lv.to = (int16_t)pg_pos(dir);
+                lv.to = (int32_t)pg_pos(dir);
                 if (lv.to >= 0)
                     pg_rest(lv.to);
                 lv.to = -1;
@@ -578,7 +580,7 @@ static void pg_keys(uint32_t keys, uint32_t ch)
  *   on the song       EDIT: the section's steps edited. The keys play chords as on the Live page; SELECT goes from
  *                     step to step (each heard as it was played) and on to a new one after the last; SAVE keeps the
  *                     chord sounding there and goes on to the next; SEL + SAVE takes the step out; EDIT again: done
- *                     SEL + EDIT: the song's order edited. A white key, F4 .. F5, tries a section (A .. H: its first
+ *                     SEL + EDIT: the song's order edited. A key, F4 .. E5, tries a section (A .. L: its first
  *                     chord heard); SELECT goes from place to place (each heard) and on to a new one after the last;
  *                     SAVE puts the section tried there and goes on; SEL + SAVE takes the place out; F3 a stop after
  *                     the place (or the last), or not; EDIT again: done
@@ -603,23 +605,23 @@ static int pg_ins(int i)                       /* a new step i in the section (i
 {
     const int g = SG(i);
     int k;
-    if (proj.pg.n >= PG_MAX) {
-        say("NO ROOM", "40 STEPS IN ALL");
+    if (song.n >= PG_MAX) {
+        say("NO ROOM", "240 STEPS IN ALL");
         return 0;
     }
-    for (k = proj.pg.n; k > g; k--)
+    for (k = song.n; k > g; k--)
         ST[k] = ST[k - 1];
-    proj.pg.n++;
-    proj.pg.secn[lv.sec]++;
+    song.n++;
+    song.secn[lv.sec]++;
     return 1;
 }
 static void pg_del(int i)                      /* step i of the section out */
 {
     int k;
-    for (k = SG(i); k < proj.pg.n - 1; k++)
+    for (k = SG(i); k < song.n - 1; k++)
         ST[k] = ST[k + 1];
-    proj.pg.n--;
-    proj.pg.secn[lv.sec]--;
+    song.n--;
+    song.secn[lv.sec]--;
 }
 static int pg_save(void)                       /* SAVE tapped on the Live page: the chord kept as the next step */
 {
@@ -657,7 +659,7 @@ static void pg_edit_save(int cut)              /* the steps edited, SAVE: the ch
             return;
         pg_keep(&PG[lv.cur]);
         pg_said("STEP ", lv.cur + 1, "SAVED");
-        pg_at = (int8_t)SG(lv.cur);
+        pg_at = (int16_t)SG(lv.cur);
         if (lv.cur < PG_N)
             lv.cur++;
     }
@@ -666,7 +668,7 @@ static void pg_edit_save(int cut)              /* the steps edited, SAVE: the ch
 static void sg_try(int s)                      /* the song's order edited: section s tried (its first chord heard) */
 {
     lv.pick = (uint8_t)s;
-    if (!proj.pg.secn[s])
+    if (!song.secn[s])
         return;
     lv.sec = (uint8_t)s;
     pg_load(sec0(s));
@@ -676,37 +678,37 @@ static void sg_try(int s)                      /* the song's order edited: secti
 static void sg_save(int cut)                   /* the song's order edited, SAVE: the section tried at the place (SEL:
                                                 * the place taken out) */
 {
-    uint8_t *sg = proj.pg.song;
+    uint8_t *sg = song.place;
     int k;
-    const int ns = proj.pg.nsong;
+    const int ns = song.nplace;
     if (cut) {
         if (lv.cur >= ns)
             return;
         for (k = lv.cur; k < ns - 1; k++)
             sg[k] = sg[k + 1];
-        proj.pg.nsong--;
+        song.nplace--;
         pg_said("PLACE ", lv.cur + 1, "TAKEN OUT");
     } else {
         if (lv.cur >= ns && ns >= SONG_MAX) {
-            say("NO ROOM", "24 PLACES");
+            say("NO ROOM", "128 PLACES");
             return;
         }
         if (lv.cur >= ns)
-            proj.pg.nsong++;
+            song.nplace++;
         sg[lv.cur] = (uint8_t)((lv.cur < ns ? sg[lv.cur] & SONG_STOP : 0u) | lv.pick);
         pg_said("PLACE ", lv.cur + 1, "SAVED");
-        if (lv.cur < proj.pg.nsong)
+        if (lv.cur < song.nplace)
             lv.cur++;
     }
     mark_dirty();
 }
 static void sg_stop(void)                      /* F3, the song's order edited: a stop after the place (or the last) */
 {
-    const int i = lv.cur < proj.pg.nsong ? lv.cur : proj.pg.nsong - 1;
+    const int i = lv.cur < song.nplace ? lv.cur : song.nplace - 1;
     if (i < 0)
         return;
-    proj.pg.song[i] ^= SONG_STOP;
-    pg_said("PLACE ", i + 1, proj.pg.song[i] & SONG_STOP ? "A STOP AFTER IT" : "NO STOP");
+    song.place[i] ^= SONG_STOP;
+    pg_said("PLACE ", i + 1, song.place[i] & SONG_STOP ? "A STOP AFTER IT" : "NO STOP");
     mark_dirty();
 }
 static void sg_keys(uint32_t keys, uint32_t ch)   /* the song's order edited: the keys */
@@ -714,22 +716,22 @@ static void sg_keys(uint32_t keys, uint32_t ch)   /* the song's order edited: th
     const uint32_t dn = ch & keys;
     int k;
     for (k = 0; k < SEC_N; k++)
-        if (dn >> SEC_K[k] & 1u)
+        if (dn >> (SEC_K0 + k) & 1u)
             sg_try(k);
     if (dn >> PG_NEXT & 1u)
         sg_stop();
 }
 static void pg_cursor(int32_t e)               /* SELECT, the song edited: the next or previous step or place, heard */
 {
-    const int n = lv.edit == 2 ? proj.pg.nsong : PG_N;
+    const int n = lv.edit == 2 ? song.nplace : PG_N;
     int v = lv.cur + (e > 0 ? 1 : -1);
     v = v < 0 ? 0 : v > n ? n : v;
     if (v == lv.cur)
         return;
-    lv.cur = (int8_t)v;
+    lv.cur = (int16_t)v;
     if (lv.edit == 2) {
         if (v < n)
-            sg_try(proj.pg.song[v] & 7);
+            sg_try(song.place[v] & SONG_SEC);
     } else if (v < n) {
         pg_load(SG(v));
         dr_chord_go(1, lv.snap);
@@ -739,12 +741,12 @@ static void pg_cursor(int32_t e)               /* SELECT, the song edited: the n
 static void pg_edit_end(void)                  /* the song edited: done (the step or place there played) */
 {
     if (lv.edit == 2) {
-        lv.si = (int8_t)(lv.cur < proj.pg.nsong ? lv.cur : proj.pg.nsong - 1);
-        lv.sec = lv.si >= 0 ? (uint8_t)(proj.pg.song[lv.si] & 7u) : lv.pick;
+        lv.si = (int16_t)(lv.cur < song.nplace ? lv.cur : song.nplace - 1);
+        lv.sec = lv.si >= 0 ? (uint8_t)(song.place[lv.si] & SONG_SEC) : lv.pick;
         lv.cur = 0;
     }
     lv.edit = 0;
-    lv.step = (int8_t)(lv.cur < PG_N ? lv.cur : PG_N - 1);
+    lv.step = (int16_t)(lv.cur < PG_N ? lv.cur : PG_N - 1);
     lv.to = -1;
     if (lv.step >= 0 && lv.root >= 0)
         pg_go(POS(lv.si, lv.sec, lv.step));
@@ -752,7 +754,7 @@ static void pg_edit_end(void)                  /* the song edited: done (the ste
 static void live_edit(void)                    /* EDIT on the song: a section's steps edited (SEL: the song's order),
                                                 * or done */
 {
-    const int song = (int)(ui.btn >> B_SEL & 1u);
+    const int order = (int)(ui.btn >> B_SEL & 1u);
     if (!lv.prog)
         return;
     if (lv.edit) {
@@ -760,17 +762,17 @@ static void live_edit(void)                    /* EDIT on the song: a section's 
         say("SONG", lv.hold ? "HOLD TO PLAY" : "HOLD TO REST");
         return;
     }
-    if (song)
+    if (order)
         ui.btn_used |= 1u << B_SEL;
     pg_lead_off();
-    lv.edit = (uint8_t)(song ? 2 : 1);
-    if (song) {
-        lv.cur = (int8_t)(lv.si >= 0 ? lv.si : proj.pg.nsong);
+    lv.edit = (uint8_t)(order ? 2 : 1);
+    if (order) {
+        lv.cur = (int16_t)(lv.si >= 0 ? lv.si : song.nplace);
         lv.pick = lv.sec;
-        say("EDIT THE SONG", "F4-F5: A SECTION; SAVE");
+        say("EDIT THE SONG", "F4-E5: A SECTION; SAVE");
         return;
     }
-    lv.cur = (int8_t)(lv.step >= 0 && lv.step < PG_N ? lv.step : PG_N);
+    lv.cur = (int16_t)(lv.step >= 0 && lv.step < PG_N ? lv.step : PG_N);
     lv.bass_arm = 0;
     if (lv.mode == LV_R)
         lv.rkeys = lv.root >= 0 ? 1u << lv.root : 0u;
@@ -796,9 +798,10 @@ static int live_save(int sel)                  /* SAVE let go on the Live pages 
 static void pg_demo(void)                      /* the song as at the start: the demo's chords in A, voiced by the knobs */
 {
     int i;
-    memset(&proj.pg, 0, sizeof proj.pg);
-    proj.pg.set = PROG_SET;
-    proj.pg.n = proj.pg.secn[0] = PG_NDEMO;
+    memset(&song, 0, sizeof song);
+    song.magic = SONG_MAGIC;
+    song.format = SONG_FORMAT;
+    song.n = song.secn[0] = PG_NDEMO;
     for (i = 0; i < PG_NDEMO; i++) {
         const uint8_t m = PG_DEMO[i].mods;
         ST[i].m = (uint16_t)(1u << lv_third(m) | 1u << 7 | 1u << lv_ext(m) % 12);
@@ -1405,14 +1408,28 @@ static void lk_live_card_at(int pk, int32_t x, int32_t cx, int on)   /* ... its 
     lv.page = was;
 }
 
+static int song_ok(void)                       /* the song as loaded holds together */
+{
+    int i, n = 0;
+    if (song.magic != SONG_MAGIC || song.n > PG_MAX || song.nplace > SONG_MAX)
+        return 0;
+    for (i = 0; i < SEC_N; i++)
+        n += song.secn[i];
+    for (i = 0; i < song.nplace; i++)
+        if ((song.place[i] & SONG_SEC) >= SEC_N)
+            return 0;
+    return n == song.n;
+}
 /* THE PLAYER'S SETTINGS (the project's pl): taken up at the start, kept as they change (each frame: whatever moved
  * them), saved with the project */
 static void live_restore(void)
 {
     const int c = proj.pl.height;
     int k;
-    if (proj.pg.set != PROG_SET || proj.pg.n > PG_MAX)   /* (a project from before it: the demo's) */
+    if (!song_ok()) {                          /* (none saved: the demo's, saved once changed) */
         pg_demo();
+        song_as_saved();
+    }
     lv.page = KP_PLAY;                         /* (the start: on PLAY) */
     lv.snap = proj.pl.snap > 100 ? 100 : proj.pl.snap;
     lv.mode = proj.pl.mode < LV_NMODE ? proj.pl.mode : LV_P;
@@ -1497,8 +1514,8 @@ static int live_led(int k)                     /* a key's light on the page, 0..
     if (lv.edit == 2) {                        /* the song's order edited: the sections (the one tried lit, those with
                                                 * chords dim), F3 a stop */
         for (m = 0; m < SEC_N; m++)
-            if (k == SEC_K[m])
-                return m == lv.pick ? 255 : proj.pg.secn[m] ? LED_DIM : 0;
+            if (k == SEC_K0 + m)
+                return m == lv.pick ? 255 : song.secn[m] ? LED_DIM : 0;
         return k == PG_NEXT ? LED_DIM : 0;
     }
     if (pg_play())                             /* the progression: next and previous, taking turns at full */
@@ -1529,7 +1546,7 @@ static int32_t pg_strip(int32_t x, int32_t y, int at, int edit)
     int i;
     int32_t w = edit ? text_w(&LK_F_TAG, "+ SAVE") : 0;
     char c[24];
-    if (proj.pg.nsong || lv.sec) {             /* (more than one section: which) */
+    if (song.nplace || lv.sec) {             /* (more than one section: which) */
         c[0] = (char)('A' + lv.sec);
         c[1] = ' ';
         c[2] = 0;
@@ -1556,17 +1573,17 @@ static int32_t pg_strip(int32_t x, int32_t y, int at, int edit)
 /* the song's order in a line from x, the place at at in coral, a stop after a place as "|", "+ SAVE" after the last */
 static int32_t sg_strip(int32_t x, int32_t y, int at)
 {
-    const int ns = proj.pg.nsong;
+    const int ns = song.nplace;
     int i = at - 4 < 0 ? 0 : at - 4;
     char c[4];
     if (i > 0)
         x = cv_text(x, y, &LK_F_TAG, "... ", LK_LABEL);
     for (; i < ns && x < 200; i++) {
-        c[0] = (char)('A' + (proj.pg.song[i] & 7));
+        c[0] = (char)('A' + (song.place[i] & SONG_SEC));
         c[1] = ' ';
         c[2] = 0;
         x = cv_text(x, y, &LK_F_TAG, c, i == at ? LK_CORAL : LK_LABEL);
-        if (proj.pg.song[i] & SONG_STOP)
+        if (song.place[i] & SONG_STOP)
             x = cv_text(x, y, &LK_F_TAG, "| ", LK_GOLD);
     }
     if (i >= ns && x < 200)
@@ -1576,7 +1593,7 @@ static int32_t sg_strip(int32_t x, int32_t y, int at)
 static void lk_pic_song(void)                  /* the song's order edited: the section tried, its chords, the order */
 {
     char t[24];
-    int i, n = proj.pg.secn[lv.pick], g = sec0(lv.pick);
+    int i, n = song.secn[lv.pick], g = sec0(lv.pick);
     int32_t x = 10;
     scopy(t, "Section ");
     t[8] = (char)('A' + lv.pick);
@@ -1606,7 +1623,7 @@ static void lk_pic_live(void)
         lk_pic_song();
         return;
     }
-    if (lv.root >= 0 && ps >= 0 && ps < proj.pg.n)
+    if (lv.root >= 0 && ps >= 0 && ps < song.n)
         r = pg_name(ps, pg_play() && lv.pbass >= 0 ? lv.pnote % 12 : -1, t);
     else if (lv.root >= 0 && live_qr()) {
         scopy(t, lv.cname);

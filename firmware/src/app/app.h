@@ -83,10 +83,11 @@ typedef struct {                         /* THE PLAYER'S SETTINGS on the Live pa
                                          * (0, so a project from before them loads as it sounded); -31 off */
 } player_t;
 
-#define PG_MAX 40                        /* the steps of every section together, at most */
-#define SEC_N 8                          /* sections, A .. H */
-#define SONG_MAX 24                      /* the song's places, at most */
-#define SONG_STOP 0x80u                  /* a place's flag: a stop after it (the song's pieces) */
+#define PG_MAX 240                       /* the steps of every section together, at most */
+#define SEC_N 12                         /* sections, A .. L */
+#define SONG_MAX 128                     /* the song's places, at most */
+#define SONG_SEC 0x7Fu                   /* a place: its section (0 A .. 11 L) */
+#define SONG_STOP 0x80u                  /* ... and a flag: a stop after it (the song's pieces) */
 typedef struct {                         /* A STEP OF A SECTION, as it was played (live.c): */
     uint16_t m;                          /* its pitch classes over its root (bit 0 the root) */
     uint8_t r;                           /* ... its root, a pitch class (C 0) */
@@ -94,15 +95,20 @@ typedef struct {                         /* A STEP OF A SECTION, as it was playe
     int8_t h, s;                         /* ... the voicing it was saved with: Height (the top note, MIDI, the octave in
                                           * it) and Spread; h 0: none, the knobs' and the octave's as they are */
 } pg_step_t;
-typedef struct {                         /* THE SECTIONS AND THE SONG (live.c): a project from before them loads with set
-                                          * 0 and starts with the demo's chords in A */
-    uint8_t set, n;                      /* n: the steps of every section */
+typedef struct {                         /* THE SONG: its sections and their order, an object of its own (OBJ_SONG),
+                                          * saved with the project; none saved (or another format): the demo's chords
+                                          * in A (live.c) */
+    uint32_t magic, format;
+    uint8_t n;                           /* the steps of every section */
     uint8_t secn[SEC_N];                 /* each section's steps: in st, after those of the sections before it */
-    uint8_t nsong;                       /* the song: its places, each a section (0 A .. 7 H) and SONG_STOP */
-    uint8_t song[SONG_MAX];
+    uint8_t nplace;                      /* the song: its places, each a section and SONG_STOP */
+    uint8_t place[SONG_MAX];
     pg_step_t st[PG_MAX];
-} prog_t;
-#define PROG_SET 2u
+} song_t;
+#define SONG_MAGIC 0x31534444u           /* "DDS1" */
+#define SONG_FORMAT 1u
+_Static_assert(sizeof(song_t) <= PLAT_STORE_MAX, "the song must fit one flash object");
+extern song_t song;
 
 typedef struct {
     uint32_t magic, format;
@@ -121,13 +127,12 @@ typedef struct {
     uint16_t scene_used;                 /* bank A: bit n, scene n holds a sound */
     int16_t scene[NSCENES][DR_NPARAMS];  /* bank A: every parameter, recalled but for the room's settings */
     player_t pl;                         /* (after the scenes: a project from before them is shorter) */
-    prog_t pg;                           /* (after those: the same) */
 } project_t;
 #define PLAYER_SET 3u                    /* (1: saved before the lead's, which start as the defaults; 2: before the
                                           * arp's nineteen pattern kinds) */
 _Static_assert(sizeof(project_t) <= PLAT_STORE_MAX, "the project must fit one flash object");
 
-typedef struct {                         /* banks B and C, and the Presets saved over (before 2026-10-19): an object each */
+typedef struct {                         /* banks B and C: an object each */
     uint32_t magic, format;
     uint16_t used;
     uint16_t rsv;
@@ -148,6 +153,7 @@ extern project_t proj;
 
 void project_defaults(void);
 int project_load(void);                  /* 0 = loaded; else defaults are in place */
+void song_as_saved(void);                /* the song as it is needs no save (the demo's: it comes back at the start) */
 int project_save(void);                  /* 0 = saved and verified */
 extern int proj_note_moved, proj_note_stored, proj_note_presets;   /* the load's moves for 0.3's keys 9-12 */
 int scene_has(int bank, int n);                 /* scene n of a bank holds a sound */

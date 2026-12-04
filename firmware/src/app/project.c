@@ -1,29 +1,30 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Niagara Drift project (from FoMni's): the sound and bank A in one flash object (OBJ_PROJ), banks B and C in
- * one each (OBJ_BANKB, OBJ_BANKC); the Presets bank is the firmware's, fixed (Evan, 2026-10-19; OBJ_BANKP held
- * the ones saved over before, moved to the banks at load). A project of another format, or none,
+ * one each (OBJ_BANKB, OBJ_BANKC); the Presets bank is the firmware's, fixed (Evan, 2026-10-19); the song in its own
+ * (OBJ_SONG, the sectors that held the Presets saved over before that: Niagara Drift's saves aren't read). A project of another format, or none,
  * gives the defaults; 0.1's (19) and v0.2's first (20) are converted. Part of the unity build, after app.h. */
 #include <stddef.h>
 project_t proj;
 static bank_t bank_bc[2];                  /* banks B and C */
 static bank8_t bank_x[3];                  /* banks D, E, F (v0.3; 8 scenes each, 5.4 KB of RAM) */
-static uint8_t bank_dirty;                 /* bit 1 B, bit 2 C, bit 3 the old Presets object, bits 4-6 D-F: to be written
+static uint8_t bank_dirty;                 /* bit 1 B, bit 2 C, bits 4-6 D-F: to be written
                                             * with the next save */
 static const uint8_t BANKX_OBJ[3] = {OBJ_BANKD, OBJ_BANKE, OBJ_BANKF};
 #define BX(b) ((b) - BANK_D)               /* bank D, E, F (4-6) -> 0..2 */
 #define BANK_X(b) ((b) >= BANK_D && (b) < BANK_D + 3)
-static uint16_t p_moved;                   /* the old Presets object's scenes moved to the banks, to be cleared there */
-static const uint8_t BANK_OBJ[3] = {OBJ_BANKB, OBJ_BANKC, OBJ_BANKP};
-static uint32_t proj_h;                    /* a hash of the project as on the flash, 0 = unknown: a save that
-                                            * would write the same bytes skips it (each write is a late block) */
-static uint32_t proj_hash(void)
+static const uint8_t BANK_OBJ[2] = {OBJ_BANKB, OBJ_BANKC};
+song_t song;
+static uint32_t proj_h, song_h;            /* a hash of the project (the song) as on the flash, 0 = unknown: a save
+                                            * that would write the same bytes skips it (each write is a late block) */
+static uint32_t hash_of(const void *v, uint32_t n)
 {
-    const uint8_t *p = (const uint8_t *)&proj;
+    const uint8_t *p = (const uint8_t *)v;
     uint32_t h = 2166136261u, i;               /* FNV-1a */
-    for (i = 0; i < sizeof proj; i++)
+    for (i = 0; i < n; i++)
         h = (h ^ p[i]) * 16777619u;
     return h | 1u;                             /* never 0 */
 }
+#define proj_hash() hash_of(&proj, sizeof proj)
 
 /* the Presets (0.3, Evan, 2026-11-09, after eight audition rounds): two banks of eight, P1 the starting sound, P16 the
  * bare one (one oscillator, everything off); between them sounds that move and show what the synth can do, in
@@ -333,7 +334,8 @@ void project_defaults(void)
     bank_blank(&bank_bc[1]);
     for (i = 0; i < 3; i++)
         bankx_blank(&bank_x[i]);
-    p_moved = 0;
+    memset(&song, 0, sizeof song);             /* (live.c: the demo's chords) */
+    song_h = 0;
     proj.bank = BANK_PRESETS;                  /* a new FM-1: the keys play the Presets (P9-P16 in their second bank) */
 }
 
@@ -877,67 +879,6 @@ static void bankx_load(int j)
             k->used &= (uint16_t)~(1u << i);
 }
 
-/* The Presets are fixed since 2026-10-19: any saved over before (OBJ_BANKP) move to the first empty slots of C,
- * then B, then A, so nothing is lost; one with no room left stays in OBJ_BANKP (the installer backs it up). Read from
- * the load buffer, scene by scene, in whatever format it was saved; the object is rewritten without the moved ones by
- * the next save, after the banks and the project that now hold them */
-static int moved_a;
-static const int16_t *old_scene(int n, uint32_t *from)   /* scene n of the bank in ld, and its format; 0: none */
-{
-    uint32_t f = ld.b.format;
-    *from = f;
-    if (f == PROJ_FORMAT) return ld.b.scene[n];
-    if (f >= 41u && f < PROJ_FORMAT) return ld_bank_scene(n, f);
-    if (f == 39u || f == 40u) return ld.b40.scene[n];
-    if (f == 37u || f == 38u) return ld.b38.scene[n];
-    if (f == 36u) return ld.b36.scene[n];
-    if (f == 35u) return ld.b35.scene[n];
-    if (f == 34u) return ld.b34.scene[n];
-    if (f == 33u) return ld.b33.scene[n];
-    if (f == 32u) return ld.b32.scene[n];
-    if (f >= 23u && f < 32u) return ld.b31.scene[n];
-    if (f == 22u) return ld.b22.scene[n];
-    if (f == 21u) return ld.b21.scene[n];
-    return 0;
-}
-static void presets_move(void)
-{
-    int n, b, i;
-    uint16_t used;
-    memset(ld.raw, 0, sizeof ld.raw);
-    if (plat_store_load(OBJ_BANKP, ld.raw, sizeof ld.raw) < 8 || ld.b.magic != BANK_MAGIC)
-        return;
-    used = ld.b.used;
-    for (n = 0; n < NSCENES; n++) {
-        uint32_t from;
-        const int16_t *src = old_scene(n, &from);
-        if (!(used >> n & 1u) || !src)
-            continue;
-        for (b = 2; b >= 0; b--) {             /* C, B, A */
-            uint16_t u = b ? bank_bc[b - 1].used : proj.scene_used;
-            int16_t *d;
-            for (i = 0; i < NSCENES && (u >> i & 1u); i++)
-                ;
-            if (i == NSCENES)
-                continue;
-            d = b ? bank_bc[b - 1].scene[i] : proj.scene[i];
-            widen(d, src, from);
-            if (in_range(d)) {
-                if (b) {
-                    bank_bc[b - 1].used |= (uint16_t)(1u << i);
-                    bank_dirty |= (uint8_t)(1u << b);
-                } else {
-                    proj.scene_used |= (uint16_t)(1u << i);
-                    moved_a = 1;               /* not yet on the flash (proj_h below) */
-                }
-            }
-            p_moved |= (uint16_t)(1u << n);    /* (one out of range is dropped, as at any load) */
-            bank_dirty |= 1u << 3;
-            break;
-        }
-    }
-}
-
 /* KEYS 9-12 BECOME GESTURES (format 36, Evan 2026-10-28): a bank plays keys 1-8. On the first start, a scene of
  * the player's on keys 9-12 moves to the first empty key 1-8 of its own bank, then of another: A's to B, C, D, E;
  * B's and C's to D and E (Evan, 2026-11-14: new in 0.3, so empty for a player from 0.2, 16 keys for the 12 at
@@ -1016,13 +957,12 @@ static void keys_to_gestures(void)
         bank_dirty |= (uint8_t)(1u << b);
 }
 
-int project_load(void)
+static int proj_load(void)
 {
     int n, i;
     uint32_t from;
     preset_n = -1;
     bank_dirty = 0;
-    p_moved = 0;
     bank_blank(&bank_bc[0]);
     bank_blank(&bank_bc[1]);
     for (i = 0; i < 3; i++)
@@ -1048,7 +988,6 @@ int project_load(void)
             widen(proj.scene[i], ld_at(offsetof(project_t, scene) + (size_t)i * sizeof(int16_t) * DR_NPARAMS, 1 + i, from),
                   from);
         memcpy(&proj.pl, ld_at(offsetof(project_t, pl), 1 + NSCENES, from), sizeof proj.pl);
-        memcpy(&proj.pg, ld_at(offsetof(project_t, pg), 1 + NSCENES, from), sizeof proj.pg);
     } else if (from == 39u || from == 40u) {   /* 39, 40: 111 values a sound (Tune in cents; 39 the Tunings in
                                                 * their old order) */
         const proj_v40_t *o = &ld.o40;
@@ -1175,8 +1114,6 @@ int project_load(void)
     }
     for (i = 0; i < 3; i++)                    /* D, E, F (v0.3): none before */
         bankx_load(i);
-    moved_a = 0;
-    presets_move();
     proj_note_moved = proj_note_stored = proj_note_presets = 0;
     if (from < 36u)                            /* 0.3: keys 9-12 are gestures now */
         keys_to_gestures();
@@ -1206,15 +1143,30 @@ int project_load(void)
     for (i = 0; i < NSCENES; i++)              /* a scene out of range is dropped, not the project */
         if ((proj.scene_used >> i & 1u) && !in_range(proj.scene[i]))
             proj.scene_used &= (uint16_t)~(1u << i);
-    proj_h = from == PROJ_FORMAT && !moved_a ? proj_hash() : 0u;   /* converted: not yet on the flash in this format */
+    proj_h = from == PROJ_FORMAT ? proj_hash() : 0u;   /* converted: not yet on the flash in this format */
     return 0;
+}
+void song_as_saved(void) { song_h = hash_of(&song, sizeof song); }
+int project_load(void)                         /* the project, then the song (whatever the project was) */
+{
+    const int rc = proj_load();
+    const int n = plat_store_load(OBJ_SONG, &song, sizeof song);
+    if (n < (int)offsetof(song_t, st) || song.magic != SONG_MAGIC || song.format != SONG_FORMAT) {
+        memset(&song, 0, sizeof song);
+        song_h = 0;
+    } else {
+        if (n < (int)sizeof song)              /* (a shorter one: zeros after it) */
+            memset((uint8_t *)&song + n, 0, sizeof song - (uint32_t)n);
+        song_h = hash_of(&song, sizeof song);
+    }
+    return rc;
 }
 
 int project_save(void)                         /* the banks first, then the project: a converted 0.1 project's
                                                 * B1-B4 are on the flash before the project that no longer holds them;
-                                                * the old Presets object last, once the scenes moved from it are saved */
+                                                * the song last */
 {
-    int rc = 0, b, n;
+    int rc = 0, b;
     uint32_t h;
     for (b = 0; b < 3; b++)                    /* D, E, F first: a scene moved there from B or C (keys_to_gestures)
                                                 * is on the flash before B or C is saved without it */
@@ -1238,17 +1190,10 @@ int project_save(void)                         /* the banks first, then the proj
         if (rc)
             return rc;
     }
-    if (bank_dirty >> 3 & 1u) {                /* the old Presets object, without the scenes moved from it */
-        memset(ld.raw, 0, sizeof ld.raw);
-        n = plat_store_load(OBJ_BANKP, ld.raw, sizeof ld.raw);
-        if (n >= 8 && ld.b.magic == BANK_MAGIC) {
-            ld.b.used &= (uint16_t)~p_moved;   /* (the same place in every format) */
-            rc = plat_store_save(OBJ_BANKP, ld.raw, (uint32_t)n);
-        }
-        if (!rc) {
-            bank_dirty &= (uint8_t)~(1u << 3);
-            p_moved = 0;
-        }
+    h = hash_of(&song, sizeof song);
+    if (song.magic == SONG_MAGIC && h != song_h) {   /* (none yet: nothing to save) */
+        rc = plat_store_save(OBJ_SONG, &song, sizeof song);
+        song_h = rc ? 0u : h;
     }
     return rc;
 }
