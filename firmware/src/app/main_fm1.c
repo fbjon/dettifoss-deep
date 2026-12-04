@@ -393,8 +393,13 @@ static void safe_main(void)
  *                                           screen, SEL yes, HOME no, a minute without either no; yes, fm1-base's
  *                                           rs_commit: the set changes whole or not at all; then it restarts)
  * A restore staged and not asked for in a minute is dropped (the saves go on). */
-#define bk_buf bu_buf                                /* one object's buffer: the restore core's (restore_core.c) */
-static int bk_n;
+#define bk_buf bu_buf                                /* a restore's object on its way in: the store's own buffer
+                                                     * (restore_core.c), so saves wait from its first byte (rx_fill) */
+static int bk_n;                                    /* a backup's object: its length, -1 none ... */
+static uint32_t bk_at;                              /* ... and where its payload lies on the flash: read from there
+                                                     * a piece at a time, no buffer (a save meanwhile takes the other
+                                                     * copy; the installer reads each object twice and compares) */
+static uint8_t rx_fill;                             /* a restore's object is in the buffer, not yet staged */
 static uint32_t rx_staged, rx_t, rx_restart;       /* the restore: the objects staged (bu_objs' order), when (ms); the
                                                     * restart due */
 static uint8_t rx_asking;
@@ -402,6 +407,7 @@ static void rx_drop(void)                           /* nothing restored: the sta
 {
     rx_staged = 0;
     rx_asking = 0;
+    rx_fill = 0;
     st_hold = 0;
 }
 static int rx_index(uint32_t obj)                   /* obj's place in the journal record, -1 none */
@@ -437,7 +443,7 @@ static void rx_run(void)                            /* the main loop: the answer
                 rx_drop();
             }
         }
-    } else if (rx_staged && fm1_ms - rx_t > 60000u) {
+    } else if ((rx_staged || rx_fill) && fm1_ms - rx_t > 60000u) {
         rx_drop();
     }
 }
@@ -449,21 +455,39 @@ static void backup_cmd(uint32_t cmd, const uint8_t *b, uint32_t n)
     r[1] = (uint8_t)off;
     r[2] = (uint8_t)(off >> 8);
     if (cmd == 0x70u && n >= 3u && obj < OBJ_NOBJ) {
-        if (off == 0u)
-            bk_n = plat_store_load(obj, bk_buf, sizeof bk_buf);
+        if (off == 0u) {
+            st_hdr_t h;
+            const int c = flash_ok ? st_pick(obj, &h, 0) : -1;   /* the current copy, checked; the buffer untouched */
+            bk_n = c < 0 ? -1 : (int)h.len;
+            bk_at = st_sector(obj, c > 0) + ST_PAYLOAD_OFF;
+        }
+        k = bk_n > (int)off ? (uint32_t)bk_n - off : 0u;
+        if (k > 24u)
+            k = 24u;
+        if (k && st_read(bk_at + off, r + 5, k)) {
+            bk_n = -1;
+            k = 0;
+        }
         r[3] = (uint8_t)(bk_n > 0 ? bk_n : 0);
         r[4] = (uint8_t)((bk_n > 0 ? bk_n : 0) >> 8);
-        for (k = 0; k < 24u && (int)(off + k) < bk_n; k++)
-            r[5 + k] = bk_buf[off + k];
         ota_send_msg(0x70, r, 5u + k);
     } else if (cmd == 0x71u && n >= 3u) {
-        int ok = obj < OBJ_NOBJ && off + (n - 3u) <= sizeof bk_buf;
+        int ok = obj < OBJ_NOBJ && off + (n - 3u) <= sizeof bk_buf && !rx_asking && !rx_restart;
+        if (ok) {
+            st_hold = 1;                            /* the buffer is the store's: no save may take it meanwhile */
+            rx_fill = 1;
+            rx_t = fm1_ms;
+        }
         for (k = 0; ok && k < n - 3u; k++)
             bk_buf[off + k] = b[3 + k];
         r[3] = (uint8_t)!ok;
         ota_send_msg(0x71, r, 4u);
     } else if (cmd == 0x72u && n >= 3u) {
-        int ok = obj < OBJ_NOBJ && off >= 8u && off <= sizeof bk_buf && plat_store_save(obj, bk_buf, off) == 0;
+        int ok = obj < OBJ_NOBJ && off >= 8u && off <= sizeof bk_buf && !rx_staged && !rx_asking && !rx_restart;
+        if (ok) {
+            rx_drop();                              /* (the hold its bytes took) */
+            ok = plat_store_save(obj, bk_buf, off) == 0;
+        }
         r[1] = (uint8_t)!ok;
         ota_send_msg(0x72, r, 2u);
     } else if (cmd == 0x74u && n >= 7u) {         /* stage the buffer as obj (fm1-base's rs_stage) */
@@ -481,10 +505,12 @@ static void backup_cmd(uint32_t cmd, const uint8_t *b, uint32_t n)
             e->obj = (uint16_t)obj;
             e->len = len;
             e->crc = crc;
-            if (rs_stage(e))
-                code = 3;
-            else
+            if (rs_stage(e)) {
+                code = 3;                           /* (rx_fill stays: the minute lets the saves go on) */
+            } else {
                 rx_staged |= 1u << i;
+                rx_fill = 0;
+            }
             rx_t = fm1_ms;
         }
         r[1] = code;
