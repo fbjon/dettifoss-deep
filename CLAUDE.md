@@ -24,24 +24,23 @@ The repository is public and should read on its own.
 
 ## Words
 
-Used the same way in the code, the screen and the docs.
+Used the same way in the code, the screen and the docs. The screen uses as few as it can: Sound, Preset, Chord,
+Section, Song, Take.
 
 | Word | Meaning |
 | --- | --- |
 | Drone | The whole sustained sound. The engine's two voice groups ("drone I", "drone II" in older code) are layers |
 | Sound | Every timbre setting as it is now |
 | Preset | A factory sound to start from |
-| Scene | A stored sound, recalled with a glide |
-| Macro | A live knob that moves several settings |
+| Scene | A stored sound, recalled with a glide (Niagara Drift's pages; on the new screens a sound you keep) |
+| Macro | A live knob that moves several settings (on screen, the knob's own name) |
 | Chord | A bass note and up to three tones over it; the bass is the root unless set apart |
-| Progression | A section's chords in order, each a step |
-| Section | A progression, with or without a scene |
-| Song | The order of sections, with repeats |
-| Motion | Recorded knob movement |
+| Step | One chord of a section |
+| Section | Chords in order, each a step, with or without a sound of its own ("progression" in older code) |
+| Song | Sections in order, with stops between its pieces; on screen also everything saved together |
+| Motion | Recorded knob movement (on screen, part of a take) |
 | Take | One recording pass |
-| Project | Everything saved together |
-
-"Sequence" is kept for a future timed mode: don't use it for a progression.
+| Project | Everything saved together: the code's and the backup tool's word for what the screen calls the song |
 
 ## Commands
 
