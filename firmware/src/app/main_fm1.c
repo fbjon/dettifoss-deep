@@ -120,8 +120,8 @@ static void c2_start(void)                          /* power-on, before the audi
     fm1_cpu1_bar_build(id);                         /* a bar a crash set for an earlier build is lifted */
     if (!bootguard.failed && !safe_mode)            /* not after a failed start: one core */
         c2.two = fm1_cpu1_start() == 0;
-    if (c2.two)
-        dr_pad_hooks(c2_pad_hand, c2_pad_wait);
+    dr_pad_hooks(c2_pad_hand, c2_pad_wait);         /* on one core too: the hand-over fails, and the pad's voices
+                                                     * rest (they don't fit beside the drones on the first core) */
 }
 
 static int c2_hand_over(void)                       /* the audio block's start: a test job, if one is asked for */
@@ -393,8 +393,13 @@ static void safe_main(void)
  *                                           screen, SEL yes, HOME no, a minute without either no; yes, fm1-base's
  *                                           rs_commit: the set changes whole or not at all; then it restarts)
  * A restore staged and not asked for in a minute is dropped (the saves go on). */
-#define bk_buf bu_buf                                /* one object's buffer: the restore core's (restore_core.c) */
-static int bk_n;
+#define bk_buf bu_buf                                /* a restore's object on its way in: the store's own buffer
+                                                     * (restore_core.c), so saves wait from its first byte (rx_fill) */
+static int bk_n;                                    /* a backup's object: its length, -1 none ... */
+static uint32_t bk_at;                              /* ... and where its payload lies on the flash: read from there
+                                                     * a piece at a time, no buffer (a save meanwhile takes the other
+                                                     * copy; the installer reads each object twice and compares) */
+static uint8_t rx_fill;                             /* a restore's object is in the buffer, not yet staged */
 static uint32_t rx_staged, rx_t, rx_restart;       /* the restore: the objects staged (bu_objs' order), when (ms); the
                                                     * restart due */
 static uint8_t rx_asking;
@@ -402,6 +407,7 @@ static void rx_drop(void)                           /* nothing restored: the sta
 {
     rx_staged = 0;
     rx_asking = 0;
+    rx_fill = 0;
     st_hold = 0;
 }
 static int rx_index(uint32_t obj)                   /* obj's place in the journal record, -1 none */
@@ -415,6 +421,7 @@ static int rx_index(uint32_t obj)                   /* obj's place in the journa
 static void rx_run(void)                            /* the main loop: the answer, the minute, the restart */
 {
     if (rx_restart && fm1_ms >= rx_restart) {
+        bootguard.pending = 0;                      /* meant: not a failed start, however soon after the last */
         fm1_reboot();
     } else if (rx_asking) {
         int a = ui_restore_answer();
@@ -437,7 +444,7 @@ static void rx_run(void)                            /* the main loop: the answer
                 rx_drop();
             }
         }
-    } else if (rx_staged && fm1_ms - rx_t > 60000u) {
+    } else if ((rx_staged || rx_fill) && fm1_ms - rx_t > 60000u) {
         rx_drop();
     }
 }
@@ -449,21 +456,39 @@ static void backup_cmd(uint32_t cmd, const uint8_t *b, uint32_t n)
     r[1] = (uint8_t)off;
     r[2] = (uint8_t)(off >> 8);
     if (cmd == 0x70u && n >= 3u && obj < OBJ_NOBJ) {
-        if (off == 0u)
-            bk_n = plat_store_load(obj, bk_buf, sizeof bk_buf);
+        if (off == 0u) {
+            st_hdr_t h;
+            const int c = flash_ok ? st_pick(obj, &h, 0) : -1;   /* the current copy, checked; the buffer untouched */
+            bk_n = c < 0 ? -1 : (int)h.len;
+            bk_at = st_sector(obj, c > 0) + ST_PAYLOAD_OFF;
+        }
+        k = bk_n > (int)off ? (uint32_t)bk_n - off : 0u;
+        if (k > 24u)
+            k = 24u;
+        if (k && st_read(bk_at + off, r + 5, k)) {
+            bk_n = -1;
+            k = 0;
+        }
         r[3] = (uint8_t)(bk_n > 0 ? bk_n : 0);
         r[4] = (uint8_t)((bk_n > 0 ? bk_n : 0) >> 8);
-        for (k = 0; k < 24u && (int)(off + k) < bk_n; k++)
-            r[5 + k] = bk_buf[off + k];
         ota_send_msg(0x70, r, 5u + k);
     } else if (cmd == 0x71u && n >= 3u) {
-        int ok = obj < OBJ_NOBJ && off + (n - 3u) <= sizeof bk_buf;
+        int ok = obj < OBJ_NOBJ && off + (n - 3u) <= sizeof bk_buf && !rx_asking && !rx_restart;
+        if (ok) {
+            st_hold = 1;                            /* the buffer is the store's: no save may take it meanwhile */
+            rx_fill = 1;
+            rx_t = fm1_ms;
+        }
         for (k = 0; ok && k < n - 3u; k++)
             bk_buf[off + k] = b[3 + k];
         r[3] = (uint8_t)!ok;
         ota_send_msg(0x71, r, 4u);
     } else if (cmd == 0x72u && n >= 3u) {
-        int ok = obj < OBJ_NOBJ && off >= 8u && off <= sizeof bk_buf && plat_store_save(obj, bk_buf, off) == 0;
+        int ok = obj < OBJ_NOBJ && off >= 8u && off <= sizeof bk_buf && !rx_staged && !rx_asking && !rx_restart;
+        if (ok) {
+            rx_drop();                              /* (the hold its bytes took) */
+            ok = plat_store_save(obj, bk_buf, off) == 0;
+        }
         r[1] = (uint8_t)!ok;
         ota_send_msg(0x72, r, 2u);
     } else if (cmd == 0x74u && n >= 7u) {         /* stage the buffer as obj (fm1-base's rs_stage) */
@@ -481,10 +506,12 @@ static void backup_cmd(uint32_t cmd, const uint8_t *b, uint32_t n)
             e->obj = (uint16_t)obj;
             e->len = len;
             e->crc = crc;
-            if (rs_stage(e))
-                code = 3;
-            else
+            if (rs_stage(e)) {
+                code = 3;                           /* (rx_fill stays: the minute lets the saves go on) */
+            } else {
                 rx_staged |= 1u << i;
+                rx_fill = 0;
+            }
             rx_t = fm1_ms;
         }
         r[1] = code;
@@ -503,8 +530,40 @@ static void backup_cmd(uint32_t cmd, const uint8_t *b, uint32_t n)
         }
     } else if (cmd == 0x73u) {
         fm1_delay_ms(50);                           /* the reply to the last commit out first */
+        bootguard.pending = 0;
         fm1_reboot();
     }
+}
+
+/* THE FIRST CORE'S STACKS, measured (tools/fm1_stack.py): both marked at power-on, below wherever the start is running;
+ * how deep each has gone since is the part whose marks are gone. 0x78 [] -> 0x78 [8 words: the program's stack used
+ * and its size, the interrupts' used and its size, ms up, 0, 0, 0] */
+#define STK_MARK 0x57AC4B1Du
+extern char _ustack_top[];                          /* (the others: fm1_guard.h) */
+#define STK_U0 ((uint32_t *)(uintptr_t)_ustack_lo)
+#define STK_U1 ((uint32_t *)(uintptr_t)_ustack_top)
+#define STK_S0 ((uint32_t *)(uintptr_t)_sstack_lo)
+#define STK_S1 ((uint32_t *)(uintptr_t)_sstack_top)
+static void stk_mark1(uint32_t *lo, uint32_t *top)
+{
+    volatile uint32_t here;
+    uint32_t *p = (uint32_t *)(uintptr_t)&here;
+    if (p >= lo && p < top)
+        top = p - 64;                               /* (this stack is the one in use: 256 B under here stay) */
+    for (p = lo; p < top; p++)
+        *p = STK_MARK;
+}
+static void stk_mark(void)
+{
+    stk_mark1(STK_U0, STK_U1);
+    stk_mark1(STK_S0, STK_S1);
+}
+static uint32_t stk_used(const uint32_t *lo, const uint32_t *top)
+{
+    const uint32_t *p = lo;
+    while (p < top && *p == STK_MARK)
+        p++;
+    return (uint32_t)(top - p) * 4u;
 }
 
 static void dbg_service(void)
@@ -522,6 +581,15 @@ static void dbg_service(void)
         for (i = 0; i < 32u; i++)
             b[i] = (uint8_t)(w[i / 4u] >> (8u * (i % 4u)));
         ota_send_msg(0x7C, b, sizeof b);
+    } else if (d == 7u && ota_dec[2] == 0x78) {     /* the first core's stacks (above) */
+        const uint32_t w[8] = {stk_used(STK_U0, STK_U1), (uint32_t)(STK_U1 - STK_U0) * 4u,
+                               stk_used(STK_S0, STK_S1), (uint32_t)(STK_S1 - STK_S0) * 4u,
+                               fm1_ms, 0, 0, 0};
+        uint8_t b[32];
+        uint32_t i;
+        for (i = 0; i < 32u; i++)
+            b[i] = (uint8_t)(w[i / 4u] >> (8u * (i % 4u)));
+        ota_send_msg(0x78, b, sizeof b);
     } else if (d == 7u && ota_dec[2] == 0x7E) {
         const uint32_t w[8] = {om_dbg.cpu_q8, om_dbg.max_us, HALF_FRAMES * 1000000u / FS, om_dbg.late,
                                om_dbg.halves, om_dbg.nested, om_dbg.boots, om_dbg.last_us};
@@ -651,6 +719,16 @@ static void fm1_main(void)
             }
         }
         plat_pressure_poll();
+#if OM_CPU2
+        {   /* on one core (a failed start, or the second core dropped while playing) the pad's voices rest: said
+             * once the splash is gone, and each minute after, with the cure */
+            static uint32_t said;
+            if ((!c2.two || fm1_cpu1_gave_up) && fm1_ms > 4000u && (!said || fm1_ms - said > 60000u)) {
+                ui_say("SECOND CORE IS OFF", "NO PAD: TURN OFF AND ON");
+                said = fm1_ms;
+            }
+        }
+#endif
         {   /* OCT- + OCT+ held 5 s: update mode (Felucca's, unchanged) */
             static uint32_t t0, shown;
             uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);
@@ -706,6 +784,7 @@ void fm1_cstart(void)
 {
     uint32_t *s, *d, p3, src, wdt, rails, tries;
     fm1_cpu1_stop();                                /* a reset that left the second core running: held first */
+    stk_mark();
     fm1_time_init();
     fm1_reset_reason();
     p3 = fm1_boot.p3_rst;

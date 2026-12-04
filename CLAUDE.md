@@ -65,9 +65,11 @@ The chip is small, and the sound comes first. A change can spend these only when
 **The same sound for less** (Evan, 2026-10-28): when code can give the same sound and behaviour with less RAM, less CPU
 or less flash, take that version, proven by `tools/same_samples.py`.
 
-- **RAM:** .data + .bss under 96 KB, the pool with at least 8 KB spare; the build fails past either.
-  The pool is close (11 KB spare in October 2026); the main RAM is 82 KB of 96 (November 2026, 0.3): a new buffer or table
+- **RAM:** .data + .bss under 112 KB, the pool with at least 8 KB spare; the build fails past either.
+  The pool is close (13 KB spare in December 2026); the main RAM is 91 KB of 112: a new buffer or table
   in RAM still needs a reason.
+- **Stacks:** the deepest chain of calls takes at most half of each (`tools/stack_check.py`, from the compiler's
+  assembly); the build fails past that, on recursion, and on a call through a pointer the check doesn't know.
 - **CPU:** the engine's worst case (`tests/host/drone_cost.c`) under its limit; on the device the
   longest audio block (`tools/fm1_cpu.py`) about 69 % in the worst realistic case at 0.2: keep the
   headroom. A block past 100 % is late, and a late block is a click.
