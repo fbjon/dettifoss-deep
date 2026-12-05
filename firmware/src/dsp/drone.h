@@ -182,6 +182,12 @@ enum {
     P_LEAD_REL,                     /* the lead's release, x0.25 .. x4 its Sound's (-100..100, 0 its own) */
     P_ARP_ATT,                      /* the arp's attack, 0..100: 3 ms (a pluck) .. 300 ms (each note swelling in) */
     P_ARP_PLUCK,                    /* how far its filter opens as a note is plucked, 0..200 % (100: three octaves) */
+    /* THE PARTS' LFOS (PROJ_FORMAT 49): the pad's players' vibrato (cents), its rate (0.1 Hz) and their drift (cents),
+     * -1 each its Sound's (its kind's); the LFO's depth on the pad's filter, 0..200 % of what MOTION sets; the lead's
+     * vibrato's rate (0.1 Hz, 5.2 Hz as before); the LFO on the lead's and the arp's filters, semitones (0 none) */
+    P_PAD_VIB, P_PAD_VRATE, P_PAD_DRIFT, P_PAD_FLFO,
+    P_LEAD_VRATE, P_LEAD_FLFO,
+    P_ARP_FLFO,
     DR_NPARAMS
 };
 

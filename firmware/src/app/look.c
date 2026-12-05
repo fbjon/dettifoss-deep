@@ -85,6 +85,7 @@ static int32_t lk_ktext_w(const felucca_font_t *f, const char *s);
 
 /* ------------------------------------------------------------ header --- */
 static int live_prog(void);                   /* live.c: the Live page shows the progression */
+static void live_title(char *t);              /* ... its header */
 static int live_mode(void);                   /* ... the chords' way, P Q R (0..2; -1 the progression) */
 static uint32_t live_sig(void);
 static int live_page(void);                   /* ... the knobs' page (SELECT), 0 PLAY */
@@ -113,7 +114,7 @@ static void lk_page_name(int v, char *name)
         return;
     }
     if (v == V_LIVE && live_prog()) {
-        scopy(name, "PROGRESSION");
+        live_title(name);
         return;
     }
     if (v == V_LIVE) {                         /* "LIVE Q" */
@@ -270,7 +271,7 @@ static void lk_bar(void)
                          (uint32_t)(line < 0.0f ? 0xFFFu : (uint32_t)(line * 224.0f)) << 12),
              (uint32_t)(gest_pct + 1));
     h = hash(h, (uint32_t)(uint8_t)ui.gjob | (uint32_t)ui.gi << 8 | (uint32_t)ui.gn << 16);   /* (the grid's page) */
-    h = hash(h, (uint32_t)live_prog() | (uint32_t)live_mode() << 1 | (uint32_t)live_page() << 4);   /* (the Live
+    h = hash(hash(h, (uint32_t)live_prog()), (uint32_t)live_mode() << 1 | (uint32_t)live_page() << 4);   /* (the Live
                                                                                                    * page's name) */
     if (h == ui.sig[0])
         return;

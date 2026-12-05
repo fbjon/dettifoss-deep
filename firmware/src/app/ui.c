@@ -236,6 +236,9 @@ static void live_arp_knob(int i, int32_t e);
 static void live_home(void);
 static void live_oct(int up);
 static void live_page_turn(int32_t e);
+static int live_save(int sel);
+static int live_prog(void);
+static void live_edit(void);
 static int live_page(void);
 static void live_run(void);
 static void live_restore(void);
@@ -869,9 +872,9 @@ static const gpage_t GPAGE[] = {
     {J_ENV, PT_ARP, V_GRID, 0, {P_ARP_ATT, GL(KP_ARP_PAGE, 3), NA, P_ARP_PLUCK}, {"Attack", "Length", "Glide", "Pluck"}},
     /* LFO: the parts', then the LFOs the drones share (Niagara Drift's) */
     {J_LFO, PT_DRONE, V_GRID, 0, {P_DRIFT, P_LFO_RATE, P_WANDER, NA}, {"Drift", "Rate", "Wander", "Filter"}},
-    {J_LFO, PT_PAD, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
-    {J_LFO, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
-    {J_LFO, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Vibrato", "Rate", "Drift", "Filter"}},
+    {J_LFO, PT_PAD, V_GRID, 0, {P_PAD_VIB, P_PAD_VRATE, P_PAD_DRIFT, P_PAD_FLFO}, {"Vibrato", "Rate", "Drift", "Filter"}},
+    {J_LFO, PT_LEAD, V_GRID, 0, {GL(KP_LEAD_PAGE, 2), P_LEAD_VRATE, NA, P_LEAD_FLFO}, {"Vibrato", "Rate", "Drift", "Filter"}},
+    {J_LFO, PT_ARP, V_GRID, 0, {NA, NA, NA, P_ARP_FLFO}, {"Vibrato", "Rate", "Drift", "Filter"}},
     {J_LFO, PT_ALL, V_LFO, "SENDS", {0}, {0}},
     {J_LFO, PT_ALL, V_LFO2, "MODS", {0}, {0}},
     {J_LFO, PT_ALL, V_MOVES, "MOVES", {0}, {0}},
@@ -1725,7 +1728,9 @@ static void button(int b)                              /* the other buttons, on 
 {
     switch (b) {
     case B_SAVE:
-        if (ui.btn >> B_SEL & 1u) {                    /* SEL + SAVE: undo (v0.3) */
+        if (ui.view == V_LIVE && live_save((int)(ui.btn >> B_SEL & 1u))) {   /* the progression's steps (live.c) */
+            ui.btn_used |= ui.btn & 1u << B_SEL;
+        } else if (ui.btn >> B_SEL & 1u) {             /* SEL + SAVE: undo (v0.3) */
             ui.btn_used |= 1u << B_SEL;
             scene_undo();
         } else {
@@ -2181,6 +2186,12 @@ static void input(void)
                                                         * HOME), till the sound has a page of its own */
             ui.btn_used |= 1u << B_SEL | m;
             page_down((int)i);
+        } else if (i == B_EDIT && ui.view == V_LIVE && live_prog()) {   /* EDIT on the progression: its steps
+                                                        * edited (live.c) */
+            if (btn & m)
+                ui.btn_used &= ~m;
+            else if (!(ui.btn_used & m))
+                live_edit();
         } else if (i == B_ARP && ui.view == V_LIVE) {  /* ARP on the Live page: a tap the arp on / off; held, its
                                                         * knobs (live.c) */
             if (btn & m)
@@ -2273,7 +2284,9 @@ static void input(void)
             if (!save_dn)
                 save_dn = plat_ms() | 1u;
             if (plat_ms() - save_dn >= HOLD_MS && !(ui.btn_used >> B_SAVE & 1u)) {
-                if (btn >> B_SEL & 1u)
+                if (ui.view == V_LIVE)                 /* (a tap: the progression's step, live.c) */
+                    say_c("LET GO: SAVE", "THE PROJECT", K_GOLD);
+                else if (btn >> B_SEL & 1u)
                     say_c("LET GO: UNDO", 0, K_GOLD);
                 else
                     say_c(BANK_IS_PRESETS(proj.bank) ? "PRESETS ARE FIXED" : "KEY: STORE", "LET GO: SAVE", K_GOLD);
@@ -3719,25 +3732,6 @@ void ui_frame(void)
             ui.splash_done = 1;
             ui.sig[0] = ui.sig[1] = ui.sig[2] = 0;                   /* every band drawn afresh */
             lcd_fill(0, 0, 240, 240, LK_BG);
-            if (proj_note_moved || proj_note_stored) {   /* updated to 0.3: keys 9-12 are gestures now */
-                char t[24], *q = t;
-                itoa_u((uint32_t)proj_note_moved, t);
-                while (*q)
-                    q++;
-                scopy(q, proj_note_moved == 1 ? " SCENE TO KEYS 1-8" : " SCENES TO KEYS 1-8");
-                say_c(t, 0, K_GOLD);
-                if (proj_note_stored) {
-                    itoa_u((uint32_t)proj_note_stored, ui.msg_next);
-                    for (q = ui.msg_next; *q; q++)
-                        ;
-                    scopy(q, " KEPT, UNPLAYED");
-                } else if (proj_note_presets)
-                    scopy(ui.msg_next, "0.2 PRESETS [SEL]+[E5]");
-                ui.msg_until = plat_ms() + 3500u;
-            } else if (proj_note_presets) {      /* from 0.2: its dropped Presets are in bank F (SEL + E5) */
-                say_c("0.2 PRESETS [SEL]+[E5]", 0, K_GOLD);
-                ui.msg_until = plat_ms() + 3500u;
-            }
         } else {
             draw_splash(t);
             leds();

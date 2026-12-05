@@ -90,6 +90,9 @@ static const dr_param_t PARAMS[DR_NPARAMS] = {
     {"Delay", 0, 200, 100}, {"Reverb", 0, 200, 100}, {"Delay", 0, 200, 100}, {"Reverb", 0, 200, 100},
     {"Delay", 0, 200, 100}, {"Reverb", 0, 200, 100},
     {"Release", -100, 100, 0}, {"Attack", 0, 100, 0}, {"Pluck", 0, 200, 100},
+    {"Vibrato", -1, 50, -1}, {"Rate", -1, 80, -1}, {"Drift", -1, 50, -1}, {"Filter", 0, 200, 100},
+    {"Rate", 1, 80, 52}, {"Filter", -24, 24, 0},
+    {"Filter", -24, 24, 0},
 };
 const char *const DR_REV_NAME[DR_NREV] = {"Room", "Hall", "Cathedral", "Chorus hall", "Shimmer"};
 const char *const DR_DIV_NAME[DR_NDIV] = {"32 bars", "16 bars", "8 bars", "4 bars", "2 bars", "1 bar", "1/2", "1/4"};
@@ -650,7 +653,28 @@ void dr_param_text(int i, int v, char *b)
                 b++;
             copy_s(b, "Hz");
         }
-    } else if ((i >= P_PAD_DLY && i <= P_ARP_REV) || i == P_ARP_PLUCK) {   /* "100%" */
+    } else if ((i == P_PAD_VIB || i == P_PAD_VRATE || i == P_PAD_DRIFT) && v < 0) {
+        copy_s(b, "Sound");                      /* (the pad's kind's) */
+    } else if (i == P_PAD_VIB || i == P_PAD_DRIFT) {   /* "8c" */
+        itoa_s(v, b);
+        while (*b)
+            b++;
+        copy_s(b, "c");
+    } else if (i == P_PAD_VRATE || i == P_LEAD_VRATE) {   /* "5.2Hz" */
+        itoa_s(v / 10, b);
+        while (*b)
+            b++;
+        *b++ = '.';
+        *b++ = (char)('0' + v % 10);
+        copy_s(b, "Hz");
+    } else if (i == P_LEAD_FLFO || i == P_ARP_FLFO) {   /* "+12st" */
+        if (v > 0)
+            *b++ = '+';
+        itoa_s(v, b);
+        while (*b)
+            b++;
+        copy_s(b, "st");
+    } else if ((i >= P_PAD_DLY && i <= P_ARP_REV) || i == P_ARP_PLUCK || i == P_PAD_FLFO) {   /* "100%" */
         itoa_s(v, b);
         while (*b)
             b++;
@@ -1081,6 +1105,7 @@ typedef struct {
     float press, prt;                           /* the key's pressure 0 .. 1, gliding to prt */
     float ia, ir;                               /* its Attack, Release (1 / s): its Sound's x P_LEAD_ATT, _REL, set
                                                  * before the hand-over */
+    float vhz, fl;                              /* its vibrato's rate (Hz), the LFO on its filter now (octaves): the same */
     int gate, kind;
 } ld_t;
 static ld_t ld __attribute__((aligned(32)));   /* the pad path's (dr_pad_run): written by the core that renders it,
@@ -1116,6 +1141,7 @@ static struct {
     float last;                                 /* the last note played (MIDI): a new chord goes on from it */
     float bright, shift, lg;                    /* a Preset's: octaves on the filter, the register (semitones), gain */
     float ia, pk;                               /* its Attack (1 / s) and Pluck (octaves), set before the hand-over */
+    float fl;                                   /* the LFO on its filter now (octaves): the same */
     uint32_t step, rnd;
     uint8_t on, play, nn, pat, div, bpm, len, next, live, wave, hl;   /* hl: last holds a note */
     uint8_t triad, rest, pend;                  /* rest: a rest between two chords; pend: a step fell in it */
@@ -1152,6 +1178,8 @@ static struct {
     float att, rel;                             /* per second: 1 / the time */
     float fc, fct, k, s1[2], s2[2];             /* the filter: its cutoff (a note) gliding to fct, 1 / Q, states */
     float fco;                                  /* ... moved by Dark and the LFO (pad_follow), semitones */
+    float drift, vib, vhz;                      /* its players' drift, vibrato (cents), its rate (Hz): the kind's or
+                                                 * the sound's (pad_follow) */
     float chm, cht, chph, chl;                  /* the chorus (pv_chorus): its mix gliding to cht, the LFO's phase, value */
     uint32_t chw;                               /* ... where the line is written next */
     float bm, bt, bz[4][2][2], hz[2];           /* the body (pv_body): its mix gliding to bt, the peaks' and the
@@ -3712,7 +3740,7 @@ static __attribute__((noinline)) void lead_run(uint32_t n)             /* into p
         ld.vib = ld.gate ? fm_minf(ld.vib + dt * (1.0f / K->vin), 1.0f) : ld.vib;
         ld.press += (ld.prt - ld.press) * fm_minf(dt * (1.0f / 0.05f), 1.0f);
         pr = ld.press * ld_presk;
-        ld.vph += 5.2f * dt;
+        ld.vph += ld.vhz * dt;
         ld.vph -= ld.vph >= 1.0f ? 1.0f : 0.0f;
         vib = (K->vib * ld.vib * ld.vib * ld_vibk + 0.25f * pr) * fm_sinf(2.0f * FM_PI * ld.vph);   /* pressed: +25 c */
         ld.fpk += (0.45f - ld.fpk) * fm_minf(dt * (1.0f / 1.6f), 1.0f);   /* the swell settling */
@@ -3720,7 +3748,7 @@ static __attribute__((noinline)) void lead_run(uint32_t n)             /* into p
         ld.amp = ld.gate ? ld.amp + (1.0f - ld.amp) * fm_minf(dt * ld.ia, 1.0f)
                          : fm_maxf(ld.amp - ld.amp * dt * ld.ir - 1e-5f, 0.0f);
         da = (ld.amp - a) * (1.0f / (float)CR);
-        fc = K->f0 * fm_exp2f(K->fenv * ld.fenv + (ld.pitch - 60.0f) * (1.0f / 24.0f) + 1.5f * pr);
+        fc = K->f0 * fm_exp2f(K->fenv * ld.fenv + (ld.pitch - 60.0f) * (1.0f / 24.0f) + 1.5f * pr + ld.fl);
         g = fm_tanf(FM_PI * fm_minf(fc, 0.4f * DR_SR) * (1.0f / DR_SR));
         a1 = 1.0f / (1.0f + g * (g + k));
         a2 = g * a1;
@@ -3957,7 +3985,7 @@ static __attribute__((noinline)) void arp_run(uint32_t n)
             v->amp = a + (v->env - a) * fm_minf(dt * ar.ia, 1.0f);   /* (its Attack: 3 ms at least, no click) */
             v->amp = v->amp < 1e-5f && v->env <= 0.0f ? 0.0f : v->amp;
             da = (v->amp - a) * inv;
-            fc = 440.0f * fm_exp2f((v->note - 69.0f) * (1.0f / 12.0f) + 1.0f + ar.pk * v->env + ar.bright);   /* an
+            fc = 440.0f * fm_exp2f((v->note - 69.0f) * (1.0f / 12.0f) + 1.0f + ar.pk * v->env + ar.bright + ar.fl);   /* an
                                                      * octave over the note (a Preset's brightness moves it), up to
                                                      * four as it's plucked (Pluck 100 %); never over 5 kHz */
             g = fm_tanf(FM_PI * fm_minf(fc, 5000.0f) * (1.0f / DR_SR));
@@ -4219,20 +4247,20 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
     uint32_t j0, j;
     int i, g, live = 0, nb = 0, qt, Fs;
     const padkind_t *pk = &PAD_KIND[pad_kind];
-    const int mod = pk->drift > 0.0f || pk->vib > 0.0f || pk->scoop > 0.0f;
+    const int mod = pv.drift > 0.0f || pv.vib > 0.0f || pk->scoop > 0.0f;
     const uint32_t cr = pk->force > 0.0f ? PV_CRB : CR;   /* (Bowed: its players' control a step of 32 samples) */
     const float F0 = pv.F;                      /* (Bowed) the bow's force, gliding (0.1 s) to DARK's */
     float wa = 0.0f, wn = 0.0f, ba, bn, kn, F, dF;
     const float kx = 1.0f - fm_expf(-2.0f * FM_PI * 12.0f * (float)cr * (1.0f / DR_SR));   /* (Bowed) a turn's crossfade */
     if (!pv.live)
         return;
-    if (pk->drift > 0.0f) {                     /* var of two one-poles on uniform noise: a^2 (1 + p^2) / (1 - p^2)^3 / 3 */
-        const float p = 1.0f - (wa = (float)cr / (DR_SR * pk->dts)), q = 1.0f - p * p;
-        wn = pk->drift * fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / wa;
+    if (pv.drift > 0.0f) {                      /* var of two one-poles on uniform noise: a^4 (1 + p^2) / (1 - p^2)^3 / 3 */
+        const float p = 1.0f - (wa = (float)cr / (DR_SR * (pk->dts > 0.0f ? pk->dts : 4.0f))), q = 1.0f - p * p;
+        wn = pv.drift * fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / (wa * wa);
     }
     {                                           /* (Bowed) a player's lean: the same, over 1.2 s; the bows' noise */
         const float p = 1.0f - (ba = (float)cr / (DR_SR * 1.2f)), q = 1.0f - p * p;
-        bn = fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / ba;
+        bn = fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / (ba * ba);
         pv.F += (pv.Ft - pv.F) * fm_minf((float)n * (1.0f / (0.1f * DR_SR)), 1.0f);
         kn = 1.0f - fm_expf(-2.0f * FM_PI * (1500.0f + 4000.0f * pv.F) * (1.0f / DR_SR));
         F = F0;
@@ -4327,11 +4355,11 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             v->dr += wm * (v->dv - v->dr);
                             c += wn * v->dr;
                         }
-                        if (pk->vib > 0.0f) {
-                            v->vph += pk->vhz * (0.88f + 0.24f * pv_each(i, 0.1f)) * dm;
+                        if (pv.vib > 0.0f) {
+                            v->vph += pv.vhz * (0.88f + 0.24f * pv_each(i, 0.1f)) * dm;
                             v->vph -= v->vph >= 1.0f ? 1.0f : 0.0f;
                             v->vo = fm_minf(v->vo + dm * (1.0f / 0.8f), 1.0f);
-                            c += pk->vib * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * fm_sin_turns(v->vph);
+                            c += pv.vib * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * fm_sin_turns(v->vph);
                         }
                         v->sc -= v->sc * fm_minf(dm * (1.0f / 0.05f), 1.0f);
                         cm = c;
@@ -4770,8 +4798,19 @@ static void pad_follow(void)
     ar.pk = par[P_ARP_PLUCK] == 100 ? 3.0f : 0.03f * (float)par[P_ARP_PLUCK];
     ld.ia = 1.0f / (LD_KIND[ld.kind].att * pad_tf(P_LEAD_ATT));
     ld.ir = 1.0f / (LD_KIND[ld.kind].rel * pad_tf(P_LEAD_REL));
+    ld.vhz = par[P_LEAD_VRATE] == 52 ? 5.2f : 0.1f * (float)par[P_LEAD_VRATE];
+    ld.fl = (float)par[P_LEAD_FLFO] * (1.0f / 12.0f) * lfo_s[0];   /* (the LFO's first wave, as the pad's filter) */
+    ar.fl = (float)par[P_ARP_FLFO] * (1.0f / 12.0f) * lfo_s[0];
+    {
+        const padkind_t *pk = &PAD_KIND[pad_kind];
+        pv.vib = par[P_PAD_VIB] < 0 ? pk->vib : (float)par[P_PAD_VIB];
+        pv.vhz = par[P_PAD_VRATE] >= 0 ? 0.1f * (float)par[P_PAD_VRATE] : pk->vhz > 0.0f ? pk->vhz : 5.4f;   /* (a
+                                                 * kind with none: a string's) */
+        pv.drift = par[P_PAD_DRIFT] < 0 ? pk->drift : (float)par[P_PAD_DRIFT];
+    }
     const float dk = (float)base[P_DARK] * 0.01f, mo = (float)base[P_MOTION] * 0.01f;
-    const float depth = mo >= 0.0f ? 4.0f + 8.0f * mo : 4.0f * (1.0f + mo);
+    const float depth = (mo >= 0.0f ? 4.0f + 8.0f * mo : 4.0f * (1.0f + mo)) *
+                        (par[P_PAD_FLFO] == 100 ? 1.0f : 0.01f * (float)par[P_PAD_FLFO]);
     if (PAD_KIND[pad_kind].force > 0.0f) {      /* Bowed: DARK plays the bow (Frej, 2026-12-01), pp toward the
                                                  * fingerboard .. fff at the bridge; the filter stays open */
         pv.Ft = 0.5f + (dk < 0.0f ? 0.42f : 0.48f) * dk;
