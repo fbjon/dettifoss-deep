@@ -1590,6 +1590,47 @@ static int32_t sg_strip(int32_t x, int32_t y, int at)
         x = cv_text(x, y, &LK_F_TAG, "+ SAVE", at >= ns ? LK_CORAL : LK_LABEL);
     return x;
 }
+/* THE KEYS' HINT, the picture's last line: what the keys and buttons do here, the most useful first; the longest of
+ * a mode's lines that fits. Each pair: a key, then what it does */
+#define LK_HINT_Y (LK_PIC_H - (int32_t)FONT_U2.h - 2)
+#define LK_LINE_Y (LK_HINT_Y - (int32_t)LK_F_TAG.h - 1)   /* the line over it: the steps, the octave, Snap */
+static const char *const HINT_LIVE[] = {"SAVE", "a step in section A", "HOME", "the song", 0,
+                                        "SAVE", "a step in A", "HOME", "the song", 0, 0};
+static const char *const HINT_SONG[] = {"F3", "next", "F#3", "back", "EDIT", "steps", "SEL+EDIT", "order", 0,
+                                        "F3", "next", "EDIT", "steps", "SEL+EDIT", "order", 0,
+                                        "F3", "next", "EDIT", "steps", 0, 0};
+static const char *const HINT_EDIT[] = {"SELECT", "step", "SAVE", "keep", "SEL+SAVE", "cut", "EDIT", "done", 0,
+                                        "SELECT", "step", "SAVE", "keep", "SEL+SAVE", "cut", 0, 0};
+static const char *const HINT_ORDER[] = {"F4-E5", "section", "SAVE", "place", "SEL+SAVE", "cut", "F3", "stop", 0,
+                                         "F4-E5", "section", "SAVE", "place", "SEL+SAVE", "cut", 0, 0};
+static int32_t lk_hint_w(const char *const *h)
+{
+    int32_t w = 0;
+    for (; *h; h += 2)
+        w += text_w(&FONT_U2, h[0]) + text_w(&FONT_U2, h[1]) + 14;
+    return w - 10;
+}
+static void lk_hint(void)
+{
+    const char *const *h = lv.edit == 2 ? HINT_ORDER : lv.edit ? HINT_EDIT : lv.prog ? HINT_SONG : HINT_LIVE, *const *p;
+    char a[16];
+    int32_t x = 10;
+    while (lk_hint_w(h) > 220) {               /* too long: the mode's next line */
+        for (p = h; *p; p += 2)
+            ;
+        if (!p[1])
+            break;
+        h = p + 1;
+    }
+    for (; *h; h += 2) {
+        char *q = scopy(a, h[1]);
+        if (q - a >= 2 && q[-2] == ' ' && q[-1] == 'A')   /* "a step in A": the section played */
+            q[-1] = (char)('A' + lv.sec);
+        x = cv_text(x, LK_HINT_Y, &FONT_U2, h[0], LK_WHITE);
+        x = cv_text(x + 4, LK_HINT_Y, &FONT_U2, a, LK_LABEL) + 10;
+    }
+}
+
 static void lk_pic_song(void)                  /* the song's order edited: the section tried, its chords, the order */
 {
     char t[24];
@@ -1598,7 +1639,7 @@ static void lk_pic_song(void)                  /* the song's order edited: the s
     scopy(t, "Section ");
     t[8] = (char)('A' + lv.pick);
     t[9] = 0;
-    text_c(120, 14, &FONT_L, t, LK_WHITE);
+    text_c(120, 4, &FONT_L, t, LK_WHITE);
     if (!n)
         text_c(120, 60, &LK_F_SMALL, "empty: SAVE chords on Live", LK_LABEL);
     for (i = 0; i < n && x < 220; i++) {       /* its chords */
@@ -1606,7 +1647,8 @@ static void lk_pic_song(void)                  /* the song's order edited: the s
         x = cv_text(x, 60, &LK_F_TAG, t, LK_WHITE);
         x = cv_text(x, 60, &LK_F_TAG, " ", LK_LABEL);
     }
-    sg_strip(10, LK_PIC_H - (int32_t)LK_F_TAG.h - 4, lv.cur);
+    sg_strip(10, LK_LINE_Y, lv.cur);
+    lk_hint();
 }
 
 /* the picture: the chord's name large, the four notes under it (dimmed as Thickness takes them away), the
@@ -1633,7 +1675,7 @@ static void lk_pic_live(void)
         r = (5 + lv.root) % 12;
     } else
         scopy(t, "no chord");
-    text_c(120, 14, lv.root >= 0 && text_w(&FONT_L, t) <= 220 ? &FONT_L : &LK_F_SOUND, t,
+    text_c(120, 4, lv.root >= 0 && text_w(&FONT_L, t) <= 220 ? &FONT_L : &LK_F_SOUND, t,
            lv.root >= 0 && !lv.rest ? LK_WHITE : LK_LABEL);
     if (lv.root >= 0) {                        /* the bass, then the three over it low to high, each named by its
                                                 * place in the chord */
@@ -1659,16 +1701,17 @@ static void lk_pic_live(void)
             char nn[8];
             scopy(nn, LV_PC[n % 12]);
             itoa_u((uint32_t)(n / 12 - 1), lv_end(nn));
-            text_c(cx, 56, &FONT_T22, nn, lk_mix(0x5A566Bu, 0xFFFFFFu, left));
+            text_c(cx, 40, &FONT_T22, nn, lk_mix(0x5A566Bu, 0xFFFFFFu, left));
             if (!v && pg_play() && lv.pbass >= 0)   /* held under the chords (SEL + G5) */
-                cv_text(2, 80, &LK_F_SMALL, "bass held", LK_GOLD);   /* (from the edge: wider than a column) */
+                cv_text(2, 63, &LK_F_SMALL, "bass held", LK_GOLD);   /* (from the edge: wider than a column) */
             else
-                text_c(cx, 80, &LK_F_SMALL, v ? ROLE[(n - r + 120) % 12] : "bass", LK_LABEL);
+                text_c(cx, 63, &LK_F_SMALL, v ? ROLE[(n - r + 120) % 12] : "bass", LK_LABEL);
         }
     }
     {   /* the line under: what the next chord takes, the bass, the octave, Snap */
         int32_t x = 10;
-        const int32_t y = LK_PIC_H - (int32_t)LK_F_TAG.h - 4;
+        const int32_t y = LK_LINE_Y;
+        lk_hint();
         if (lv.prog && !PG_N && !lv.edit)      /* none yet */
             x = cv_text(x, y, &LK_F_TAG, "no steps: SAVE chords on Live", LK_LABEL);
         else if (lv.prog)                      /* the progression's steps, the one sounding in gold; edited, the step
