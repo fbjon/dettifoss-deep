@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# ALGORITHM, the expression: on the Live pages it plays the part it's aimed at (the background by default: the drones'
+# intensity and the pad); SEL + ALGORITHM aims it (background, lead, both, round); MIDI CC 1 and 11 play it too (64 the
+# sound as set). It's the player's, saved with the project. On Niagara Drift's pages ALGORITHM is still the Movement.
+notips
+tap PLAY
+wait 1500
+expect expr 0
+expect expr_aim 0
+expect heard76 0
+spin ALGO 10
+expect expr 10
+wait 100
+shot expression-turned.png
+expect expr_lead 0
+wait 200
+expect heard76 >0
+spin ALGO -30
+expect expr -20
+wait 200
+expect heard76 0
+press SEL
+spin ALGO 1
+shot expression-aimed.png
+release SEL
+expect expr_aim 1
+expect keys 0
+spin ALGO 5
+expect expr_lead 5
+expect expr -20
+press SEL
+spin ALGO 1
+release SEL
+expect expr_aim 2
+spin ALGO 10
+expect expr -10
+expect expr_lead 15
+press SEL
+spin ALGO 1
+release SEL
+expect expr_aim 0
+midi B0 01 7F
+wait 50
+expect expr 100
+expect expr_lead 15
+midi B0 0B 40
+wait 50
+expect expr 0
+midi B0 0B 00
+wait 50
+expect expr -100
+midi B0 01 40
+wait 50
+expect expr 0
+spin ALGO 30
+expect expr 30
+# stopped, the settings save by themselves once settled
+tap PLAY
+wait 8000
+expect store_writes >0
+reboot
+wait 500
+expect expr 30
+expect expr_lead 15
+expect expr_aim 0
+# Niagara Drift's pages: the Movement (par75), the expression left where it is
+tap SEL+HOME
+spin ALGO 2
+expect par75 52
+expect expr 30
