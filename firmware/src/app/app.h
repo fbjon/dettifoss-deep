@@ -155,7 +155,6 @@ void project_defaults(void);
 int project_load(void);                  /* 0 = loaded; else defaults are in place */
 void song_as_saved(void);                /* the song as it is needs no save (the demo's: it comes back at the start) */
 int project_save(void);                  /* 0 = saved and verified */
-extern int proj_note_moved, proj_note_stored, proj_note_presets;   /* the load's moves for 0.3's keys 9-12 */
 int scene_has(int bank, int n);                 /* scene n of a bank holds a sound */
 const int16_t *scene_get(int bank, int n);   /* scene n of a bank, or 0 if empty (a Preset's: until another is asked for) */
 int preset_pad(int bank, int n);         /* a Preset's pad kind (dr_pad_kind); -1: not a Preset */

@@ -3732,25 +3732,6 @@ void ui_frame(void)
             ui.splash_done = 1;
             ui.sig[0] = ui.sig[1] = ui.sig[2] = 0;                   /* every band drawn afresh */
             lcd_fill(0, 0, 240, 240, LK_BG);
-            if (proj_note_moved || proj_note_stored) {   /* updated to 0.3: keys 9-12 are gestures now */
-                char t[24], *q = t;
-                itoa_u((uint32_t)proj_note_moved, t);
-                while (*q)
-                    q++;
-                scopy(q, proj_note_moved == 1 ? " SCENE TO KEYS 1-8" : " SCENES TO KEYS 1-8");
-                say_c(t, 0, K_GOLD);
-                if (proj_note_stored) {
-                    itoa_u((uint32_t)proj_note_stored, ui.msg_next);
-                    for (q = ui.msg_next; *q; q++)
-                        ;
-                    scopy(q, " KEPT, UNPLAYED");
-                } else if (proj_note_presets)
-                    scopy(ui.msg_next, "0.2 PRESETS [SEL]+[E5]");
-                ui.msg_until = plat_ms() + 3500u;
-            } else if (proj_note_presets) {      /* from 0.2: its dropped Presets are in bank F (SEL + E5) */
-                say_c("0.2 PRESETS [SEL]+[E5]", 0, K_GOLD);
-                ui.msg_until = plat_ms() + 3500u;
-            }
         } else {
             draw_splash(t);
             leds();
