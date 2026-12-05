@@ -7,7 +7,8 @@
  *   KNOB 1-2       drone I's two values on the page shown, KNOB 3-4 drone II's; the Drones page (HOME):
  *                  Pitch and Cutoff. A pitch is continuous, 2 Hz .. 1.6 kHz, a slow full turn an octave;
  *                  hold SEL for a cent a detent. With PITCH LINK on, KNOB 3 moves drone II's offset.
- *   SELECT         LFO rate      ALGORITHM   MOVEMENT: every LFO depth together, 0 .. 200 %
+ *   SELECT         LFO rate      ALGORITHM   MOVEMENT: every LFO depth together, 0 .. 200 % (on the Live pages
+ *                  and the grid: the expression, live.c)
  *   PRESETS        GESTURE TIME: every gesture's speed, x0.1 .. x10 (v0.2)
  *   PLAY           the drone fades in / out      MASTER   volume      SAVE   saves
  * One button away (tap: the knobs stay on its page, pressed again its second page; hold: they switch
@@ -1900,6 +1901,8 @@ static void clk_show(void)                             /* the test build: the cl
 }
 #endif
 
+static void live_expr_cc(int v);               /* (live.c) */
+static void live_expr_turn(int32_t e);
 static void midi_in(void)
 {
     uint32_t pkt, us;
@@ -1927,6 +1930,10 @@ static void midi_in(void)
             say("CLOCK", st == 0xFAu ? "START" : st == 0xFBu ? "CONTINUE" : "STOP");
             clk.hold_ms = plat_ms() + 1000u;
 #endif
+            continue;
+        }
+        if ((st & 0xF0u) == 0xB0u && (n == 1u || n == 11u)) {   /* the mod wheel, the expression pedal: ALGORITHM's */
+            live_expr_cc((int)(v & 0x7Fu));
             continue;
         }
         if ((st == 0x90u || st == 0x91u) && v) {
@@ -2360,10 +2367,10 @@ static void input(void)
         grid_turn(e);
     else if (e)                                      /* else the LFO rate */
         global_turn(EN_SELECT, dr_ext_spb > 0.0f ? P_LFO_DIV : P_LFO_RATE, dr_ext_spb > 0.0f ? "LFO CYCLE" : "LFO RATE", e);
-    if ((e = plat_enc(EN_ALGO)) != 0 && ui.view == V_LIVE)   /* ALGORITHM: on the Live page Motion speed (the LFO
-                                                        * rate: Motion, KNOB 3, how much); */
-        global_turn(EN_ALGO, dr_ext_spb > 0.0f ? P_LFO_DIV : P_LFO_RATE, "MOTION SPEED", e);
-    else if (e)                                      /* else the Movement, every LFO depth 0 .. 200 % */
+    if ((e = plat_enc(EN_ALGO)) != 0 && (ui.view == V_LIVE || ui.gjob >= 0))   /* ALGORITHM: on the Live pages and
+                                                        * the grid the expression (live.c); */
+        live_expr_turn(e);
+    else if (e)                                      /* on Niagara Drift's pages the Movement, every LFO depth 0 .. 200 % */
         global_turn(EN_ALGO, P_MOVE, "MOVEMENT", e);
     live_run();
     if ((e = plat_enc(EN_PRESET)) != 0 && ui.view == V_LIVE)   /* PRESETS: on the Live page the Presets; */
