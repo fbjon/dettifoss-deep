@@ -210,15 +210,15 @@ tapkey w0
 wait 5000
 expect par93 100
 expect heard63 >60
-# a restart brings the whole sound back to the engine, the gestures too (the last values of a load were once
-# dropped)
+# a restart brings the whole sound back to the engine, but no gesture latched: the FM-1 starts on the Live page,
+# where no key lets one go
 tap SAVE
 wait 500
 reboot
 page 0
 wait 5000
-expect par93 100
-expect heard63 >60
+expect par93 0
+expect heard63 35
 # SAVE again with nothing changed: nothing is written (each write is a late block while playing); one so far: the
 # project
 expect store_writes 1
