@@ -405,6 +405,15 @@ void dr_pad_wave(int i, int wave);              /* (a saw until set) */
  * 3 Strings, 4 Bowed */
 #define DR_PAD_KINDS 5
 void dr_pad_kind(int kind);
+/* the Bowed pad's table (bowed_tab.h): its keys by name, each one value or a table of them, read and set while it
+ * plays (the bodies made again at the next block); its defaults back */
+int dr_bowed_nkeys(void);
+const char *dr_bowed_name(int key);
+int dr_bowed_len(int key);
+int dr_bowed_key(const char *name);             /* -1: no such key */
+float dr_bowed_get(int key, int k);
+int dr_bowed_set(int key, int k, float v);      /* 0 ok */
+void dr_bowed_defaults(void);
 void dr_pad_env(int attack_ms, int release_ms);
 void dr_pad_filter(int cutoff_c, int reso);
 
