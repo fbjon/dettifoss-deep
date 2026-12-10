@@ -21,7 +21,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, "tools")
-from fm1_install import PORT_RE, MidoBackend, pack7, pair_output, unpack7  # noqa: E402,F401
+from fm1_install import PORT_RE, MidoBackend, nd_build, pack7, pair_output, unpack7  # noqa: E402,F401
 
 PARTS = [
     (0, "first", "the block's frame, the rest of it (fade, mix-in, counts)"),
@@ -93,6 +93,7 @@ def run(link, idle, budget, secs):
         sys.exit("fm1_parts: the reply's layout isn't this script's (an older profiling build?)")
     avg, peak, top, top2 = ws[0:N], ws[N:2 * N], ws[2 * N:3 * N], ws[3 * N:4 * N]
     n, fl, max_us, late, wait_us, ms = hdr[:6]
+    print(f"build     {nd_build(link) or '(this firmware does not say)'}")
     print(f"blocks    {n} measured" + (" (second core idle)" if fl & 1 else "") + (" (no budget)" if fl & 2 else ""))
     print(f"since the start: longest block {max_us} us of 5804, late {late}, the first core waited {wait_us} us at most")
     print()

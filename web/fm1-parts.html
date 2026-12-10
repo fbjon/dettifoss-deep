@@ -93,30 +93,34 @@ function unpack7(s) {
   for (const b of s) { acc |= (b & 0x7F) << nb; nb += 7; while (nb >= 8) { out.push(acc & 0xFF); acc >>= 8; nb -= 8; } }
   return out;
 }
-function query(body) {
+function query(cmd, body) {
   const sum = body.reduce((a, b) => a + b, 0);
-  return [0xF0, ...pack7([0x00, 0x59, 0x77, body.length, 0, 0, ...body, ~sum & 0xFF]), 0xF7];
+  return [0xF0, ...pack7([0x00, 0x59, cmd, body.length, 0, 0, ...body, ~sum & 0xFF]), 0xF7];
 }
-/* a reply: 00 59 77, three more, 32 bytes (8 words, little-endian), their checksum */
+/* a reply: 00 59 cmd, three more, 32 bytes, their checksum (0x77: 8 words, little-endian; 0x76: the build's name) */
 function parse(msg) {
   if (msg.length < 3 || msg[0] !== 0xF0 || msg[msg.length - 1] !== 0xF7) return null;
   const d = unpack7(msg.slice(1, -1));
-  if (d.length !== 39 || d[0] !== 0x00 || d[1] !== 0x59 || d[2] !== 0x77) return null;
+  if (d.length !== 39 || d[0] !== 0x00 || d[1] !== 0x59) return null;
   let sum = 0;
   for (let i = 6; i < 38; i++) sum += d[i];
   if ((~sum & 0xFF) !== d[38]) return null;
+  return { cmd: d[2], b: d.slice(6, 38) };
+}
+function words(b) {
   const w = [];
-  for (let i = 0; i < 8; i++) w.push((d[6 + 4 * i] | d[7 + 4 * i] << 8 | d[8 + 4 * i] << 16 | d[9 + 4 * i] << 24) >>> 0);
+  for (let i = 0; i < 8; i++) w.push((b[4 * i] | b[4 * i + 1] << 8 | b[4 * i + 2] << 16 | b[4 * i + 3] << 24) >>> 0);
   return w;
 }
 const f0 = (x, n) => Math.round(x).toString().padStart(n);
-function report(ws, secs) {
+function report(ws, secs, build) {
   const hdr = ws.slice(4 * N, 4 * N + 7);
   if (hdr[6] !== N) throw new Error("the reply's layout isn't this page's (an older profiling build?)");
   const avg = ws.slice(0, N), peak = ws.slice(N, 2 * N), top = ws.slice(2 * N, 3 * N), top2 = ws.slice(3 * N, 4 * N);
   const [n, fl, maxUs, late, waitUs] = hdr;
   const L = [];
   L.push(`measured ${secs} s` + (fl & 1 ? " with the second core idle (the pad silent)" : "") + (fl & 2 ? " without Bowed's budget" : ""));
+  L.push("build     " + (build || "(this firmware does not say)"));
   L.push(`blocks    ${n} measured` + (fl & 1 ? " (second core idle)" : "") + (fl & 2 ? " (no budget)" : ""));
   L.push(`since the start: longest block ${maxUs} us of 5804, late ${late}, the first core waited ${waitUs} us at most`);
   L.push("");
@@ -133,7 +137,7 @@ function report(ws, secs) {
   L.push(" are the first core's longest render and the second core's longest job, part by part)");
   return L.join("\n");
 }
-if (typeof module !== "undefined") module.exports = { pack7, unpack7, parse, query, report, N };
+if (typeof module !== "undefined") module.exports = { pack7, unpack7, parse, words, query, report, N };
 
 if (typeof document !== "undefined") {
   const $ = (id) => document.getElementById(id);
@@ -143,18 +147,34 @@ if (typeof document !== "undefined") {
   let out = null, waiter = null, stopNow = null, busy = false;
 
   function onMsg(ev) {
-    const w = parse(Array.from(ev.data));
-    if (w && waiter) { const f = waiter; waiter = null; f(w); }
+    const r = parse(Array.from(ev.data));
+    if (r && waiter && waiter.want(r)) { const f = waiter.res; waiter = null; f(r.b); }
   }
-  async function ask(body) {
-    for (let i = 0; i < 3; i++) {       /* (the first query after the port opens is often lost) */
-      const got = new Promise((res) => { waiter = res; setTimeout(() => res(null), 1000); });
-      out.send(query(body));
-      const w = await got;
+  async function ask(cmd, body, want, tries) {
+    for (let i = 0; i < tries; i++) {   /* (the first query after the port opens is often lost) */
+      const got = new Promise((res) => { waiter = { res, want }; setTimeout(() => res(null), 1000); });
+      out.send(query(cmd, body));
+      const b = await got;
       waiter = null;
-      if (w) return w;
+      if (b) return b;
     }
-    throw new Error("no reply from the FM-1 (a build without OM_PROF?)");
+    return null;
+  }
+  async function prof(body) {
+    const b = await ask(0x77, body, (r) => r.cmd === 0x77, 3);
+    if (!b) throw new Error("no reply from the FM-1 (a build without OM_PROF?)");
+    return words(b);
+  }
+  async function buildName() {           /* as tools/fm1_install.py's nd_build: 31 characters a page */
+    let name = [];
+    for (let pg = 0; pg < 4; pg++) {
+      const b = await ask(0x76, [pg], (r) => r.cmd === 0x76 && r.b[0] === pg, 2);
+      if (!b) return null;
+      name.push(...b.slice(1));
+      if (b.slice(1).includes(0)) break;
+    }
+    const end = name.indexOf(0);
+    return String.fromCharCode(...(end < 0 ? name : name.slice(0, end)));
   }
   async function connect() {
     if (out) return;
@@ -180,7 +200,7 @@ if (typeof document !== "undefined") {
       const idle = $("idle").checked, budget = !$("nobudget").checked;
       await connect();
       const flags = (idle ? 1 : 0) | (budget ? 0 : 2);
-      await ask([0, flags]);
+      await prof([0, flags]);
       $("stop").disabled = false;
       const t0 = Date.now();
       await new Promise((res) => {
@@ -198,8 +218,9 @@ if (typeof document !== "undefined") {
       const took = Math.round((Date.now() - t0) / 1000);
       say("Reading…");
       const ws = [];
-      for (let p = 0; p < Math.floor((4 * N + 8 + 7) / 8); p++) ws.push(...await ask([p]));
-      $("out").textContent = report(ws, took);
+      for (let p = 0; p < Math.floor((4 * N + 8 + 7) / 8); p++) ws.push(...await prof([p]));
+      const build = await buildName();
+      $("out").textContent = report(ws, took, build);
       $("copy").disabled = false;
       say("Done. Copy the result, or measure again.", "ok");
     } catch (e) {
