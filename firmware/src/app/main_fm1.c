@@ -92,6 +92,9 @@ static void c2_pad_job(uint32_t arg)                /* on CPU1, from the flash *
         c2_job.max_us = us;
 }
 
+#if OM_PROF
+static uint32_t prof_tick(void) { return fm1_ticks(); }
+#endif
 static int c2_pad_hand(void)
 {
     c2_pad_t0 = fm1_ticks();
@@ -120,6 +123,10 @@ static void c2_start(void)                          /* power-on, before the audi
     fm1_cpu1_bar_build(id);                         /* a bar a crash set for an earlier build is lifted */
     if (!bootguard.failed && !safe_mode)            /* not after a failed start: one core */
         c2.two = fm1_cpu1_start() == 0;
+#if OM_PROF
+    dr_prof.tpu = FM1_TICKS_PER_US;
+    dr_prof.tick = prof_tick;
+#endif
     dr_pad_hooks(c2_pad_hand, c2_pad_wait);         /* on one core too: the hand-over fails, and the pad's voices
                                                      * rest (they don't fit beside the drones on the first core) */
 }
@@ -656,6 +663,38 @@ static void dbg_service(void)
             b[i] = (uint8_t)(w[i / 4u] >> (8u * (i % 4u)));
         ota_send_msg(0x7E, b, sizeof b);
     }
+#if OM_PROF
+    else if ((d == 8u || d == 9u) && ota_dec[2] == 0x77) {   /* the block by part (drone.h's dr_prof): [page] reads 8 words of
+                                                     * 48 (12 averages, 12 longest, 12 of the longest render, 12 of the
+                                                     * header); [page flags] sets the flags and starts the sums again */
+        uint32_t w[8], i, n, k;
+        uint8_t b[32];
+        if (d == 9u) {
+            uint32_t f = irq_save();
+            dr_prof.flags = ota_dec[7];
+            dr_prof.n = 0u;
+            for (i = 0; i < DR_PROF_N; i++)
+                dr_prof.sum[i] = dr_prof.peak[i] = dr_prof.top[i] = dr_prof.top2[i] = 0u;
+            irq_restore(f);
+        }
+        n = dr_prof.n ? dr_prof.n : 1u;
+        for (i = 0; i < 8u; i++) {                  /* (times in 0.1 us; the counts as they are) */
+            const uint32_t N = DR_PROF_N, r = (8u * ota_dec[6] + i) / N, q = (8u * ota_dec[6] + i) % N;
+            const uint32_t x = q < DR_PROF_T ? 10u : 1u, y = q < DR_PROF_T ? FM1_TICKS_PER_US : 1u;
+            k = 8u * ota_dec[6] + i - 4u * N;
+            w[i] = r == 0u ? (q < DR_PROF_T ? dr_prof.sum[q] / n                 /* (counts: in hundredths) */
+                              : dr_prof.sum[q] / n * 100u + dr_prof.sum[q] % n * 100u / n)
+                 : r == 1u ? dr_prof.peak[q] * x / y
+                 : r == 2u ? dr_prof.top[q] * x / y
+                 : r == 3u ? dr_prof.top2[q] * x / y
+                 : k == 0u ? dr_prof.n : k == 1u ? dr_prof.flags : k == 2u ? om_dbg.max_us : k == 3u ? om_dbg.late
+                 : k == 4u ? c2.wait_max_us : k == 5u ? fm1_ms : k == 6u ? DR_PROF_N : 0u;
+        }
+        for (i = 0; i < 32u; i++)
+            b[i] = (uint8_t)(w[i / 4u] >> (8u * (i % 4u)));
+        ota_send_msg(0x77, b, sizeof b);
+    }
+#endif
 #if OM_CPU2
     else if (d == 8u && ota_dec[2] == 0x79) {       /* the second core's tests (above): 0 off, 1 the soak, 2-4 a failure */
         if (ota_dec[6] <= C2_FAULT)

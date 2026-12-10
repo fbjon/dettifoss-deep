@@ -373,6 +373,27 @@ void dr_render(int32_t *out_lr, uint32_t n, uint32_t gain_q12);
  * With no hooks (the host, the emulator) it renders in place, at the same point, so the samples are the same */
 void dr_pad_hooks(int (*hand)(void), int (*wait)(void));
 void dr_pad_run(void);                         /* the block's pad path, on whichever core took it */
+#if OM_PROF
+/* a profiling build: each block's time by part, both cores (the clock a hook: registers are hal/'s). Parts: 0 the
+ * rest of the block's frame (the mix's glides, clears, pulse, fade, mix-in), 1 the drones (with 2), 2 their old notes
+ * at changes, 3 the lead and the arp, 4 the effects, 5 the wait for the second core, 6 after it (the pad's copy, the
+ * feedback, low cuts, output), 7 the first core's whole render; second core: 8 its whole job, 9 the bodies, 10 the
+ * shared width and diffusion, 11 the sends; first core again: 12 the commands (a chord change's) and the macros, 13
+ * the pad's control (pad_follow), 14 the hand-over, 15 the LFOs; counts, not times: 16 the Bowed players' work this
+ * block (loop units a sample, the budget's) before the budget, 17 strokes begun, 18 the macros recomputed, 19 the
+ * players' work after the budget. flags 1: the pad not handed over (the second core idle, the pad silent); 2: the
+ * players' budget off (PV_BUDGET) */
+#define DR_PROF_N 20
+#define DR_PROF_T 16                           /* (the parts that are times) */
+typedef struct {
+    uint32_t (*tick)(void);
+    uint32_t tpu, flags, n;
+    uint32_t cur[DR_PROF_N], sum[DR_PROF_N], peak[DR_PROF_N], top[DR_PROF_N], top2[DR_PROF_N];   /* (ticks; sums
+                                                 * 0.1 us; top: the first core's longest render, top2 the second's
+                                                 * longest job) */
+} dr_prof_t;
+extern dr_prof_t dr_prof;
+#endif
 /* its voices: DR_PAD_N oscillators, each a wave (DR_SINE, DR_TRI, DR_SAW; band-limited), a note (MIDI x 100, its
  * detune in the cents), a pan (-100 left .. 100 right, equal power) and a level (0..100, 0: released); attack and
  * release are the pad path's, in ms. They sum into one stereo low-pass: a cutoff (MIDI x 100, as a note) and a

@@ -715,7 +715,7 @@ static DR_RAM_CODE void fx_run(float *l, float *r, uint32_t n)
         x = (l[j] + r[j]) * 0.5f;
         in_m[j] = x;
         if (fx_snd)                      /* the parts' sends beyond the drones' */
-            x += snd_d[j];
+            x += FX_SND_D[j];
         {
             float lfo = lfo_at(dly_rt, j / CR);
             if (dly_rw < 1.0f) {
@@ -829,7 +829,7 @@ static DR_RAM_CODE void fx_run(float *l, float *r, uint32_t n)
             w2 += drw[2];
             sl[j] = (l[j] + r[j]) * 0.5f * w0 + wet_m[j] * w1 + in_m[j] * w2;
             if (fx_snd)                  /* (the parts' dry, as heard after the delay; or before it) */
-                sl[j] += snd_r[j] * (w0 * dry1 + w2);
+                sl[j] += FX_SND_R[j] * (w0 * dry1 + w2);
             sr[j] = (l[j] - r[j]) * 0.5f * w0;   /* its side: only on the route that takes both (the others are mono) */
         }
     }

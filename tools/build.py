@@ -227,7 +227,7 @@ def build_name():
 
 def build_app():
     flags = [*CFLAGS, *FPU, "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
-    for flag in ("OM_CDC", "OM_CLOCK_TEST", "OM_RAM_CODE", "OM_CPU2", "OM_RAILS"):
+    for flag in ("OM_CDC", "OM_CLOCK_TEST", "OM_RAM_CODE", "OM_CPU2", "OM_RAILS", "OM_PROF"):
         v = os.environ.get(flag)    # unset: the default in firmware/src/main.c
         if flag == "OM_RAM_CODE" and v is None:
             v = "1"                 # the audio's hot loops run from RAM (drone.c); OM_RAM_CODE=0: from the flash, to compare

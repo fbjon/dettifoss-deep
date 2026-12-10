@@ -15,11 +15,13 @@ The program's stack: fm1_cstart's chain. The interrupts' stack: the audio's and 
 timer comes in during a render). On top of either, a fault's frame and its handler.
 """
 import re
+import os
 import sys
 
 # the callers that call through a pointer, and what each can reach
+PROF = os.environ.get("OM_PROF", "0") not in ("", "0")   # (a profiling build: the profiler's clock, fm1_cstart inlined)
 FAR = ["chord_run", "dr_partner_semi", "dly_ms_now", "rv_block", "rv_clear", "rv_coefs",
-       "c2_pad_hand", "c2_pad_wait"]            # drone.c's DR_FAR functions and the pad path's hooks
+       "c2_pad_hand", "c2_pad_wait"] + ["prof_tick"] * PROF   # drone.c's DR_FAR functions and the pad path's hooks
 CALLS_BY_POINTER = {
     "st_read": ["fl_read_ram"], "st_erase": ["fl_erase4k_ram"], "ota_erase": ["fl_erase4k_ram"],
     "fl_write": ["fl_prog_ram"], "fm1_cstart": ["fl_jedec_ram"],                # the flash's RAM code (FL_FAR)
@@ -28,6 +30,9 @@ CALLS_BY_POINTER = {
     "c2_work": ["c2_pad_job"],                  # the second core's job, done by the first when the second is off
     "fm1_cpu1_main": ["c2_work"],               # (the second core's own loop, on its own stack: not a root here)
 }
+if PROF:
+    CALLS_BY_POINTER.update({"pv_run": ["prof_tick"], "dr_pad_run": ["prof_tick"],
+                             "fm1_main": ["fl_jedec_ram"]})
 ISR_FRAME = 28                                  # hal/fm1_isr.S: {psr, rets, reti} and {r3-r0}
 FAULT_FRAME = 100                               # hal/fm1_vec.S fm1_fatal_common: nine registers and {r15-r0}
 PROGRAM = ["fm1_cstart"]

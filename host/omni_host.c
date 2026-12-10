@@ -15,6 +15,7 @@
  *   spin ENC N                   N detents at once, exactly N (no acceleration)
  *   master N                     MASTER pot 0..4096
  *   midi B0 B1 B2                incoming USB MIDI message (hex bytes)
+ *   expr N                       ALGORITHM, the expression, at N (-100..100) on what it's aimed at
  *   wav FILE | wavstop           start / stop recording the output
  *   chord G MAIN IV              drone G's chord notes: its main (MIDI x 100), its partner's interval (cents, "-" off)
  *   chordgo ON SNAP              both drones to their chord notes (1) or back to the sound (0), as Snap 0..100 says
@@ -768,6 +769,9 @@ int main(int argc, char **argv)
             uint32_t cin = s >= 0xF0 ? 0x0F : s >> 4;
             min_t[mi_w % MQ] = now_ms * 1000u;
             min_q[mi_w++ % MQ] = cin | s << 8 | d1 << 16 | d2 << 24;
+        } else if (!strcmp(cmd, "expr")) {           /* expr N: ALGORITHM, the expression, at N (-100..100) on what it's
+                                                      * aimed at, exactly (MIDI CC 1's steps are 1.6) */
+            live_expr_set(atoi(a), 0);
         } else if (!strcmp(cmd, "clock")) {          /* clock BPM [JITTER_MS]: MIDI clock in from now (0: stop) */
             clk_bpm = atof(a);
             clk_jit = b[0] ? atof(b) : 0.0;
