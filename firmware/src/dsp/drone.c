@@ -2106,9 +2106,6 @@ static int pv_only_k = 63;                       /* (a host build with PV_TUNE: 
 #ifndef PV_GLTOP
 #define PV_GLTOP 64.0f                           /* a glide's top: none from this note up (MIDI) */
 #endif
-#ifndef PV_GLDK
-#define PV_GLDK 0.0f                             /* a gliding player's corner lower, at most by this */
-#endif
 #ifndef PV_LV0
 #define PV_LV0 0.015f                             /* a player's level at the lightest bow, of its loudest */
 #endif
@@ -2133,34 +2130,8 @@ static float pv_secg[8] = {1.3259f, 0.8082f, 0.8082f, 0.6346f, 0.7371f, 1.2303f,
 #ifndef PV_CTF
 #define PV_CTF 1.0f                              /* a change's turn: how much lighter the bow's tone, x */
 #endif
-#ifndef PV_ERM
-#define PV_ERM 0.0f                              /* the reflections moving: their times +- (fraction) */
-#endif
-#ifndef PV_ERG
-#define PV_ERG 0.0f                              /* ... and their levels +- (fraction) */
-#endif
-#ifndef PV_HPV
-#define PV_HPV 0.0f                              /* the violins' and violas' body: under its A0 its sound
-                                                 * falling 12 dB an octave from this (Hz; 0: as before, 6 from 60 Hz) */
-#endif
-#ifndef PV_DYNF
-#define PV_DYNF 1                                /* 0: the violins' B1 stays up whatever the force (its width
-                                                 * still follows) */
-#endif
 #ifndef PV_A0Q
 #define PV_A0Q 1.0f                              /* ... their A0's Q, x */
-#endif
-#ifndef PV_SYM
-#define PV_SYM 0.0f                              /* the open strings ringing along, their level */
-#endif
-#ifndef PV_SYMT
-#define PV_SYMT 0.8f                             /* ... their decay (s, 60 dB) */
-#endif
-#ifndef PV_ER
-#define PV_ER 0.0f                               /* each section's own early reflections, their level */
-#endif
-#ifndef PV_WOB
-#define PV_WOB 0.0f                              /* each body's peaks wandering in frequency, +- */
 #endif
 #ifndef PV_K0IN
 #define PV_K0IN 0.4f                             /* a player coming in: how far from in tune (1: the most) */
@@ -2179,9 +2150,6 @@ static float pv_secg[8] = {1.3259f, 0.8082f, 0.8082f, 0.6346f, 0.7371f, 1.2303f,
 #endif
 #ifndef PV_KLMIN
 #define PV_KLMIN 0.5f                           /* how close in tune a section draws (1: not at all) */
-#endif
-#ifndef PV_HIDK
-#define PV_HIDK 0.0f                             /* high notes' slip wider by this, from C5 to C6 */
 #endif
 #ifndef PV_PPNZ
 #define PV_PPNZ 1.2f                             /* the bow's noise up when quiet, x (1 + this (1 - F)^2) */
@@ -2250,24 +2218,11 @@ static void pv_place(pv_t *v, int n, int i)     /* a note from nothing: the stri
 #ifndef PV_GNT
 #define PV_GNT 0.5f                             /* ... over (s, x 1.3 - F, x 0.5 .. 1.5) */
 #endif
-#ifndef PV_MIDK
-#define PV_MIDK 0.0f                             /* the middle's corner past mf, x 1 - this at fff */
-#endif
 #ifndef PV_JITLO
 #define PV_JITLO 67.0f                           /* the slips' jitter grows from this note (MIDI) to G5 */
 #endif
-#ifndef PV_JITF
-#define PV_JITF 0.0f                             /* ... and with the bow's force: x (1 + this F^2) */
-#endif
-#ifndef PV_RUF0
-#define PV_RUF0 0.0f                             /* a turn's irregular slipping: its periods counted as at
-                                                 * least this rate (Hz) */
-#endif
 #ifndef PV_GHLO
 #define PV_GHLO 48.0f                            /* the note left: none from this note down, full 7 over */
-#endif
-#ifndef PV_GHDK
-#define PV_GHDK 0                                /* ... dull (6 harmonics, under 2 kHz) */
 #endif
 #ifndef PV_LANDW
 #define PV_LANDW 1.0f                            /* the players' spread in time at a change, x */
@@ -4608,9 +4563,6 @@ static const float PVS_FALL[4] = {1800.0f, 2800.0f, 4500.0f, 4500.0f}, PVS_HP[4]
 #ifndef PV_HILLF
 #define PV_HILLF 1.0f                            /* ... the bridge hill's frequency, x */
 #endif
-#ifndef PV_DYN
-#define PV_DYN 1                                 /* the peaks' shape by the bow's force */
-#endif
 #ifndef PV_A0X
 #define PV_A0X 1.0f                              /* ... their peaks' dB, x: A0, B1, the bridge hill */
 #endif
@@ -4620,16 +4572,9 @@ static const float PVS_FALL[4] = {1800.0f, 2800.0f, 4500.0f, 4500.0f}, PVS_HP[4]
 #ifndef PV_HILLX
 #define PV_HILLX 1.0f
 #endif
-static float pvs_h2[4];                             /* the violins' body's second high-pass pole */
 static float pvs_c[4][3][5], pvs_f[4][3], pvs_hk[4], pvs_sk[4];   /* the peaks (b0 b1 b2 a1 a2: a peak's b1 is
                                                  * its a1, pvs_body), the fall (a1 a2 a3), the HP, the sides' one-pole */
-static float pvs_t[4][PV_CRB], pvs_q[2][PV_CRB];
-#ifndef PV_OWN_NZ
-#define PV_OWN_NZ 1                              /* each player's own noise in its own slips */
-#endif
-#ifndef PV_NZ_HALF
-#define PV_NZ_HALF 1                             /* ... at half the rate */
-#endif
+static float pvs_t[4][PV_CRB];
 #ifndef PV_BWAND
 #define PV_BWAND 0.15f                           /* each player's bow place wandering on its own, 2-5 Hz */
 #endif
@@ -4640,9 +4585,6 @@ static float pv_tt;                              /* the pad's time (s), for the 
 /* THE BODIES' GRAIN: a body's response is jagged, harmonic to harmonic, its many modes; a few taps of the
  * body's middle a fraction of a millisecond to a few apart (a sparse FIR) give its peaks and dips, and vibrato moves
  * each harmonic across them. Scaled longer for the celli and the basses */
-#ifndef PV_VIBW
-#define PV_VIBW 0.25f
-#endif
 #ifndef PV_VHZX
 #define PV_VHZX 1.15f
 #endif
@@ -4651,24 +4593,6 @@ static float pv_tt;                              /* the pad's time (s), for the 
 #endif
 #ifndef PV_JIT
 #define PV_JIT 12.0f                              /* the slips' jitter, cents */
-#endif
-#ifndef PV_FIR
-#define PV_FIR 0
-#endif
-#ifndef PV_FIRG
-#define PV_FIRG 1.0f                             /* ... its taps' depth, x */
-#endif
-#define PVF_N 256u
-#define PVF_K 6
-#if PV_FIR
-static const float PVF_MS[PVF_K] = {0.0f, 0.31f, 0.73f, 1.17f, 1.9f, 2.6f};
-static const float PVF_G[PVF_K] = {1.0f, -0.45f, 0.35f, -0.3f, 0.25f, -0.18f};
-static const float PVF_X[4] = {2.2f, 1.7f, 1.0f, 1.0f};   /* basses, celli, violins and violas */
-static float pvf_buf[4][PVF_N], pvf_g[4][PVF_K];
-static uint32_t pvf_w[4], pvf_d[4][PVF_K];
-#endif
-#ifndef PV_AP
-#define PV_AP 1                                  /* the body's diffusion: allpasses smear each slip's click */
 #endif
 #ifndef PV_APG
 #define PV_APG 0.6f
@@ -4709,7 +4633,6 @@ static uint32_t pvf_w[4], pvf_d[4][PVF_K];
 #endif
 static const float PVA_MS[3] = {0.29f, 0.53f, 0.97f};
 static const float PVA_X[4] = {1.6f, 1.3f, 1.0f, 1.0f};   /* basses, celli, violins and violas */
-#if PV_AP
 #if BOWED_FULL
 static float pva_buf[4][3][PVA_N];
 #define PVA_IN(x) (x)
@@ -4725,20 +4648,10 @@ static int16_t pva_buf[4][3][PVA_N];             /* (BOWED_FULL 0: int16, +-4) *
 static uint32_t pva_w[4];
 #endif
 static uint32_t pva_d[4][3];
-#endif
-/* the bodies' peaks; x: how far toward the soft shape (PV_B1F/B1Q/HILLF/HILLX); with PV_DYN the shape is
+/* the bodies' peaks; x: how far toward the soft shape (PV_B1F/B1Q/HILLF/HILLX); the shape is
  * the quiet bow's, gone by fff (Frej, 2026-12-07: more body helps at pp, rings too much loud) */
-static float pvs_x = -1.0f, pvs_wob[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-/* (prototype: float lines, ~30 KB + ~24 KB; a device version would be int16 and exact lengths) the open
- * strings of each body ringing along (3: four tuned combs each), and its own early reflections (4) */
-#define PVY_N 2048u
-static float pvy_buf[4][4][PVY_N], pvy_L[4][4], pvy_g[4][4], pvy_s[4][4];
-static uint32_t pvy_w[4];
-static const float PVY_M[4][4] = {{28.0f, 33.0f, 38.0f, 43.0f}, {36.0f, 43.0f, 50.0f, 57.0f}, {55.0f, 62.0f, 69.0f, 76.0f},
-                                  {48.0f, 55.0f, 62.0f, 69.0f}};
-#define PVY_D 0.55f                              /* (the loop's one-pole: the strings' highs die sooner) */
+static float pvs_x = -1.0f;
 #define PVE_N 2048u
-static float pve_buf[4][PVE_N], pve_l[4][2];
 #if BOWED_FULL
 static float pvw_buf[4][PVE_N], pvw_h[4];
 #endif
@@ -4747,7 +4660,7 @@ static float pv_sw[4] = {0.25f, 0.9f, 0.55f, 0.9f};   /* each body's width (pvs_
 static uint32_t pvw_w[4];
 #endif
 #define PVW_G 1.0614898f                        /* (1 / the root of the taps' squares) */
-static uint32_t pve_w[4], pve_d[4][6];
+static uint32_t pve_d[4][6];
 static const float PVE_MS[4][6] = {{7.1f, 13.9f, 21.3f, 5.3f, 11.7f, 19.1f},   /* basses: left three, right three */
                                    {9.7f, 15.2f, 23.6f, 4.1f, 12.8f, 18.4f},   /* celli */
                                    {3.7f, 10.4f, 17.8f, 8.3f, 14.6f, 22.9f},   /* violins and violas */
@@ -4827,15 +4740,14 @@ static __attribute__((noinline)) void pvw_run(uint32_t j0, uint32_t je)
 static void pvs_shape(float x)
 {
     int g, b;
-    if (fm_fabsf(x - pvs_x) < 0.01f && PV_WOB <= 0.0f)
+    if (fm_fabsf(x - pvs_x) < 0.01f)
         return;
     pvs_x = x;
     for (g = 0; g < PVS_NB; g++)
         for (b = 0; b < 3; b++) {
             const float *q = PVS_PK[g][b];
             const float gx = b == 0 ? PV_A0X : b == 1 ? 1.0f + (PV_B1X - 1.0f) * x : 1.0f + (PV_HILLX - 1.0f) * x;
-            const float fx = (b == 1 && PVS_UP(g) ? 1.0f + (PV_B1F - 1.0f) * (PV_DYNF ? x : 1.0f) : b == 2 ? 1.0f + (PV_HILLF - 1.0f) * x : 1.0f) *
-                             (b ? pvs_wob[g] : 1.0f);
+            const float fx = (b == 1 && PVS_UP(g) ? 1.0f + (PV_B1F - 1.0f) * x : b == 2 ? 1.0f + (PV_HILLF - 1.0f) * x : 1.0f);
             const float qx = b == 1 && PVS_UP(g) ? 1.0f + (PV_B1Q - 1.0f) * x : b == 0 && PVS_UP(g) ? PV_A0Q : 1.0f;
             const float A = fm_exp2f(q[1] * gx * (3.3219281f / 40.0f)), w = 2.0f * FM_PI * q[0] * fx * (1.0f / DR_SR);
             const float al = fm_sinf(w) / (2.0f * q[2] * qx), cw = fm_cosf(w), a0 = 1.0f / (1.0f + al / A);
@@ -5004,31 +4916,12 @@ static void pvx_init(void)
 static void pvs_init(void)
 {
     pvx_init();
-#if PV_AP
     for (int g0 = 0; g0 < PVS_NB; g0++)
         for (int b0 = 0; b0 < 3; b0++)
             pva_d[g0][b0] = (uint32_t)(PVA_MS[b0] * PVA_X[g0] * PV_APX * (DR_SR / 1000.0f) + 0.5f);
-#endif
     int g, b;
-#if PV_FIR
+    pvs_shape(1.0f);
     for (g = 0; g < PVS_NB; g++) {
-        float e = 0.0f;
-        for (b = 0; b < PVF_K; b++) {
-            pvf_d[g][b] = (uint32_t)(PVF_MS[b] * PVF_X[g] * (DR_SR / 1000.0f) + 0.5f);
-            pvf_g[g][b] = b ? PVF_G[b] * PV_FIRG : 1.0f;
-            e += pvf_g[g][b] * pvf_g[g][b];
-        }
-        for (b = 0; b < PVF_K; b++)
-            pvf_g[g][b] *= fm_rsqrtf(e);
-    }
-#endif
-    pvs_shape(PV_DYN ? 1.0f : 0.0f);
-    for (g = 0; g < PVS_NB; g++) {
-        for (b = 0; b < 4; b++) {
-            const float f = 440.0f * fm_exp2f((PVY_M[g][b] - 69.0f) * (1.0f / 12.0f));
-            pvy_L[g][b] = DR_SR / f - (1.0f - PVY_D) / PVY_D;
-            pvy_g[g][b] = fm_exp2f(-3.0f * 3.3219281f * pvy_L[g][b] / (DR_SR * PV_SYMT));
-        }
         for (b = 0; b < 6; b++)
             pve_d[g][b] = (uint32_t)(PVE_MS[g][b] * (DR_SR / 1000.0f) + 0.5f);
     }
@@ -5037,7 +4930,7 @@ static void pvs_init(void)
         pvs_f[g][0] = 1.0f / (1.0f + gf * (gf + k));
         pvs_f[g][1] = gf * pvs_f[g][0];
         pvs_f[g][2] = gf * pvs_f[g][1];
-        pvs_hk[g] = 1.0f - fm_expf(-2.0f * FM_PI * (PVS_UP(g) && PV_HPV > 0.0f ? PV_HPV : PVS_HP[g]) * (1.0f / DR_SR));
+        pvs_hk[g] = 1.0f - fm_expf(-2.0f * FM_PI * (PVS_HP[g]) * (1.0f / DR_SR));
         pvs_sk[g] = 1.0f - fm_expf(-2.0f * FM_PI * PVS_FALL[g] * PV_FALLX * (1.0f / DR_SR));
     }
 }
@@ -5055,13 +4948,6 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
     float z20 = z[2][0], z21 = z[2][1];
     uint32_t j;
     int b;
-    float erd[6], erg[6];
-    for (b = 0; b < 6 && PV_ER > 0.0f && (PV_ERM > 0.0f || PV_ERG > 0.0f); b++) {   /* the reflections'
-                                                 * times (samples) and levels now */
-        const float ph = pv_tt * (0.07f + 0.04f * (float)b + 0.03f * (float)g) + 0.17f * (float)b + 0.4f * (float)g;
-        erd[b] = PVE_MS[g][b] * (DR_SR / 1000.0f) * (1.0f + PV_ERM * fm_sin_turns(ph));
-        erg[b] = (b % 3 == 0 ? 0.35f : b % 3 == 1 ? 0.25f : 0.18f) * (1.0f + PV_ERG * fm_sin_turns(1.7f * ph + 0.3f));
-    }
     {
 #if BOWED_FULL
         const float c0 = k0[0], c1 = k0[1], c2 = k0[2], c4 = k0[4];
@@ -5101,7 +4987,7 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
         }
     }
 #endif
-#if PV_AP && !(!BOWED_FULL && PV_APBUS)
+#if !(!BOWED_FULL && PV_APBUS)
     {                                            /* the body's diffusion: three allpasses in a row, so a
                                                   * slip's click spreads over a millisecond or two, its spectrum kept */
         float *t0 = pvs_t[0];
@@ -5119,46 +5005,6 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
         pva_w[g] = w;
     }
 #endif
-    if (PV_SYM > 0.0f) {                         /* the open strings ringing along: each a comb at its
-                                                  * pitch, its loop through a one-pole, its peaks at 1 */
-        float *t0 = pvs_t[0];
-        const uint32_t n = je - j0;
-        uint32_t w = pvy_w[g];
-        for (j = 0; j < n; j++, w = (w + 1u) & (PVY_N - 1u)) {
-            const float x = t0[j];
-            float acc = 0.0f;
-            int b;
-            for (b = 0; b < 4; b++) {
-                float *bf = pvy_buf[g][b];
-                const float idx = (float)w + (float)PVY_N - pvy_L[g][b];
-                const uint32_t i0 = (uint32_t)idx;
-                const float fr = idx - (float)i0, y0 = bf[i0 & (PVY_N - 1u)], y1 = bf[(i0 + 1u) & (PVY_N - 1u)];
-                const float y = y0 + fr * (y1 - y0);
-                pvy_s[g][b] += PVY_D * (y - pvy_s[g][b]);
-                bf[w] = x + pvy_g[g][b] * pvy_s[g][b];
-                acc += pvy_s[g][b] * (1.0f - pvy_g[g][b]);
-            }
-            t0[j] = x + PV_SYM * acc;
-        }
-        pvy_w[g] = w;
-        for (int b = 0; b < 4; b++)
-            pvy_s[g][b] = fm_flush(pvy_s[g][b]);
-    }
-#if PV_FIR
-    {                                            /* the grain */
-        float *t0 = pvs_t[0], *bf = pvf_buf[g];
-        const float *gg = pvf_g[g];
-        const uint32_t *dd = pvf_d[g], n = je - j0;
-        uint32_t w = pvf_w[g];
-        for (j = 0; j < n; j++, w = (w + 1u) & (PVF_N - 1u)) {
-            bf[w] = t0[j];
-            t0[j] = gg[0] * bf[w] + gg[1] * bf[(w - dd[1]) & (PVF_N - 1u)] + gg[2] * bf[(w - dd[2]) & (PVF_N - 1u)] +
-                    gg[3] * bf[(w - dd[3]) & (PVF_N - 1u)] + gg[4] * bf[(w - dd[4]) & (PVF_N - 1u)] +
-                    gg[5] * bf[(w - dd[5]) & (PVF_N - 1u)];
-        }
-        pvf_w[g] = w;
-    }
-#endif
     for (j = j0; j < je; j++) {                  /* (the fall and the low cut; the sides' one-pole) */
         const float o2 = pvs_t[0][j - j0], y = pvs_t[1][j - j0];
         const float v3 = o2 - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
@@ -5166,12 +5012,7 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
         s2 = 2.0f * v2 - s2;
         h += hk * (v2 - h);
         sl += kf * (y - sl);
-        float hp = v2 - h;
-        if (PV_HPV > 0.0f && PVS_UP(g)) {       /* (a second pole) */
-            pvs_h2[g] += hk * (hp - pvs_h2[g]);
-            hp -= pvs_h2[g];
-        }
-        pvs_t[0][j - j0] = hp;
+        pvs_t[0][j - j0] = v2 - h;
         pvs_t[1][j - j0] = sl;
     }
     for (b = 0; b + 1 < pvx_n[g]; b += 2) {      /* its own EQ (mixed by force, pvx_mix): two
@@ -5218,30 +5059,6 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
         padl[j] += hp + sl;
         padr[j] += hp - sl;
 #endif
-        if (PV_ER > 0.0f) {                      /* its own early reflections, three a side, darker */
-            float *eb = pve_buf[g];
-            const uint32_t w = pve_w[g], *d = pve_d[g];
-            const float kk = 0.35f;              /* (~3 kHz) */
-            eb[w] = hp;
-            float el, er;
-            if (PV_ERM > 0.0f || PV_ERG > 0.0f) {   /* moving: each tap's time and level its own slow way */
-                el = er = 0.0f;
-                for (b = 0; b < 6; b++) {
-                    const float p = (float)w - erd[b], pf = fm_floorf(p), fr = p - pf;
-                    const uint32_t i0 = (uint32_t)(int32_t)pf & (PVE_N - 1u);
-                    const float y = eb[i0] + fr * (eb[(i0 + 1u) & (PVE_N - 1u)] - eb[i0]);
-                    if (b < 3) el += erg[b] * y; else er += erg[b] * y;
-                }
-            } else {
-                el = 0.35f * eb[(w - d[0]) & (PVE_N - 1u)] + 0.25f * eb[(w - d[1]) & (PVE_N - 1u)] + 0.18f * eb[(w - d[2]) & (PVE_N - 1u)];
-                er = 0.35f * eb[(w - d[3]) & (PVE_N - 1u)] + 0.25f * eb[(w - d[4]) & (PVE_N - 1u)] + 0.18f * eb[(w - d[5]) & (PVE_N - 1u)];
-            }
-            pve_l[g][0] += kk * (el - pve_l[g][0]);
-            pve_l[g][1] += kk * (er - pve_l[g][1]);
-            padl[j] += PV_ER * pve_l[g][0];
-            padr[j] += PV_ER * pve_l[g][1];
-            pve_w[g] = (w + 1u) & (PVE_N - 1u);
-        }
 #if !BOWED_FULL
         pvw_snd[j - j0] += pv_sw[g] * hp;        /* (its width: the shared line, pvw_run) */
 #else
@@ -5328,12 +5145,8 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
         const float p = 1.0f - (ba = (float)cr / (DR_SR * 1.2f)), q = 1.0f - p * p;
         bn = fm_sqrtf(3.0f * q * q * q / (1.0f + p * p)) / (ba * ba);
         pv.F += (pv.Ft - pv.F) * fm_minf((float)n * (1.0f / (0.1f * DR_SR)), 1.0f);
-        if (PV_WOB > 0.0f && pk->force > 0.0f)  /* each body's peaks wandering, slowly, its own way */
-            for (int g0 = 0; g0 < PVS_NB; g0++)
-                pvs_wob[g0] = 1.0f + PV_WOB * (0.6f * fm_sin_turns(pv_tt * (0.11f + 0.05f * (float)g0) + 0.3f * (float)g0) +
-                                               0.4f * fm_sin_turns(pv_tt * (0.27f + 0.07f * (float)g0) + 0.7f * (float)g0));
-        if ((PV_DYN || PV_WOB > 0.0f) && pk->force > 0.0f)
-            pvs_shape(PV_DYN ? fm_clampf((0.95f - pv.F) * (1.0f / 0.85f), 0.0f, 1.0f) : 0.0f);
+        if (pk->force > 0.0f)
+            pvs_shape(fm_clampf((0.95f - pv.F) * (1.0f / 0.85f), 0.0f, 1.0f));
         kn = 1.0f - fm_expf(-2.0f * FM_PI * (1500.0f + 4000.0f * pv.F) * (1.0f / DR_SR));
         F = F0;
         dF = (pv.F - F0) * (float)cr / (float)n;
@@ -5417,7 +5230,6 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
             float *ol = g ? pvs_t[0] : padl + j0, *orr = g ? pvs_t[1] : padr + j0;   /* (from the step's start) */
             float za = 0.0f, zk = 0.0f, zt = 0.0f, sl = 0.0f, sr = 0.0f;   /* (Bowed) the section's air, rosin,
                                                  * steady rosin; its steady noise's sides, */
-            float sg[2][4] = {{0.0f}};          /* ... its noise in the slips: each slip's rosin, air on each side */
             float ns_g = 1.0f;                  /* ... its noise's scaling for one source */
             int pn = 0;                         /* ... its players so far */
             if (g) {
@@ -5438,7 +5250,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                 za = ns * q0 * (0.45f * 0.1584893f * 0.5f * 1.9906f) * (lo ? pv_loair : 1.0f);
                 zt = ns * ro * st;
                 if (g == 1)                     /* (the first section: the step's noise, the rosin's and the air's) */
-                    for (j = j0; j < je + (PV_OWN_NZ ? je - j0 : 0); j++) {
+                    for (j = j0; j < je + (je - j0); j++) {
                         pv.nrnd ^= pv.nrnd << 13;
                         pv.nrnd ^= pv.nrnd >> 17;
                         pv.nrnd ^= pv.nrnd << 5;
@@ -5580,7 +5392,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                      * a period: the octave in, beta wider, more noise) before the motion settles: a breath when quiet,
                      * a bite when loud */
                     const float f0 = inc * DR_SR, r0 = fm_rsqrtf(f0 * (1.0f / 220.0f)), lr = fm_minf(r0, 1.0f);
-                    float r, w, f, fl, b, ib, k, kc, kr, ka, ru = 0.0f, c = 0.0f, hit = 0.0f, gdk = 1.0f, dip, ring, c1 = v->fb0, c2 = v->fb1;
+                    float r, w, f, fl, b, ib, k, kc, kr, ka, ru = 0.0f, c = 0.0f, hit = 0.0f, dip, ring, c1 = v->fb0, c2 = v->fb1;
                     if (qt) {                       /* (its steering kept: the time still counted) */
                         v->sk--;
                         v->sq++;
@@ -5631,7 +5443,6 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 const float w2 = fm_minf(v->gc * (20.0f / v->gv), 1.0f) * fm_minf(e * 5.0f, 1.0f);
                                 v->note = v->gn0 + (to - v->gn0) * (1.0f - e * e * fm_sqrtf(e));
                                 f = fl = fl * (1.0f - (v->gs != 0.0f ? 0.3f : 0.15f) * w2);
-                                gdk = 1.0f - PV_GLDK * w2;   /* the finger lighter as it slides: darker */
                                 hd = v->gs != 0.0f ? (0.3f - 0.15f * F) * fm_sinf(FM_PI * x) : 0.0f;
                                 v->gc = v->gc >= 1.0f ? 2.0f : v->gc + dt * v->gv;
                                 if (v->gc >= 1.0f) {
@@ -5691,9 +5502,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             const float t = v->ta, e = pv_each(i, 0.9f), tau = 0.06f + 0.12f * (1.0f - f);
                             const float np = v->hv <= 0.0f ? 1.0f + 1.5f * e
                                            : f < 0.4f ? 4.0f + 6.0f * (1.0f - f) : f < 0.75f ? 2.0f + 3.0f * e : 5.0f + 7.0f * e;
-                            const float x = t * (v->hv > 0.0f ? f0 : fm_maxf(f0, PV_RUF0)) / np;   /* (a turn's
-                                                         * irregular slipping no longer than at PV_RUF0 Hz, so the low
-                                                         * strings' isn't a 0.1 s buzz) */
+                            const float x = t * (v->hv > 0.0f ? f0 : f0) / np;
                             ru = x < 7.0f ? (v->hv > 0.0f ? 1.0f : PV_RUX) * fm_expf(-x) *
                                             fm_minf(t * (v->hv > 0.0f ? 1.0f / 0.006f : 1.0f / 0.016f), 1.0f) : 0.0f;
                             if (v->hv > 0.0f) {
@@ -5741,21 +5550,14 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                              0.4f * fm_sin_turns(pv_tt * (2.7f + 2.3f * e2) + e1);
                             b = fm_clampf(0.1f * (1.0f + 0.9f * (0.5f - f)) * (1.0f - 0.15f * w) * (1.0f + 0.6f * ru) *
                                           (1.0f + PV_BWAND * bw) * PV_BX *
-                                          (1.0f + PV_BXF * 4.0f * fm_maxf(f - 0.5f, 0.0f) * fm_maxf(f - 0.5f, 0.0f)) *
-                                          (1.0f + PV_HIDK * fm_clampf((v->note - 72.0f) * (1.0f / 12.0f), 0.0f, 1.0f)), fm_maxf(0.015f, 2.5f * inc), 0.3f);   /* (a slip
+                                          (1.0f + PV_BXF * 4.0f * fm_maxf(f - 0.5f, 0.0f) * fm_maxf(f - 0.5f, 0.0f)), fm_maxf(0.015f, 2.5f * inc), 0.3f);   /* (a slip
                                                          * of 2.5 samples at the least: against aliasing up high) */
                         }
                         ib = 1.0f / b;
                         k = (b - 1.0f) * ib;
                         {                               /* the corner: f0 x (3 + (37 + 30 f^3) f^1.5) */
                             const float sf = f * fm_rsqrtf(f);
-                            float mk = 1.0f;
-                            if (PV_MIDK > 0.0f)    /* the middle (G3 .. Bb4, gone by E5) a little darker
-                                                     * past mf: there a full saw stood out of the mix at fff */
-                                mk = 1.0f - PV_MIDK * fm_clampf((f - 0.6f) * (1.0f / 0.38f), 0.0f, 1.0f) *
-                                              fm_minf(fm_clampf((v->note - 48.0f) * (1.0f / 7.0f), 0.0f, 1.0f),
-                                                      fm_clampf((76.0f - v->note) * (1.0f / 6.0f), 0.0f, 1.0f));
-                            kc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf(ring * gdk * inc * (PV_HC0 + (37.0f + PV_HC3 * f * f * f) * f * sf), PV_KC_MAX) * mk);
+                            kc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf(ring * inc * (PV_HC0 + (37.0f + PV_HC3 * f * f * f) * f * sf), PV_KC_MAX));
                         }
                         {                               /* the level follows the bow as played, not its bite: 0.18 +
                                                          * 0.82 f^1.25 */
@@ -5793,9 +5595,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
 #endif
                         const float x = fm_minf(t / fm_maxf(v->gT, 0.001f), 1.0f), nf = PV_GN0 + (1.0f - PV_GN0) * x * x * (3.0f - 2.0f * x);
                         const float g0 = v->ga * e * (PV_GAIN * mx[MX_PAD]), hl = g0 * v->gl, hr = g0 * v->gr,
-                                    gk = PV_GHDK ? 1.0f - fm_expf(-FM_TWO_PI * fm_minf(6.0f * v->gi, 2000.0f / DR_SR)) : v->ckc;   /* (
-                                                     * dull, as a ringing body has it; the naive saw at the bow's
-                                                     * corner buzzed, "pinged", on the low strings) */
+                                    gk = v->ckc;
                         float p = v->gp, z1 = v->gz1, z2 = v->gz2;
                         for (j = j0; j < je; j++) {
                             z1 += gk * ((2.0f * p - 1.0f) - z1);
@@ -5821,7 +5621,6 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         pv.rnd ^= pv.rnd >> 17;
                         pv.rnd ^= pv.rnd << 5;
                         inc *= 1.0f + (PV_JIT * 5.7762265e-4f) * (1.0f + PV_JITH * fm_clampf((v->note - PV_JITLO) * (1.0f / (79.0f - PV_JITLO)), 0.0f, 1.0f)) *
-                                      (1.0f + PV_JITF * F * F) *
                                       ((float)(int32_t)pv.rnd * (1.0f / 2147483648.0f));
                     }
                     kr = lr * (1.0f + PV_RUN * ru);
@@ -5833,15 +5632,10 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                     }
                     {
                         const float am = a + 0.5f * da * (float)(je - j0);
-                        float *k = sg[pn & 1];
                         sl += am * gl * lr;         /* (the steady part) */
                         sr += am * gr * lr;
-                        k[0] += am * gl * kr;
-                        k[1] += am * gr * kr;
-                        k[2] += am * gl * ka;
-                        k[3] += am * gr * ka;
                     }
-                    if (g && PV_OWN_NZ) {           /* its own noise in its own slips, read from its own
+                    if (g) {           /* its own noise in its own slips, read from its own
                                                      * place in the two steps' noise (no section scaling: the
                                                      * players' own sum as noise does) */
                         const float am = a + 0.5f * da * (float)(je - j0), in = 1.12f / ns_g;   /* (1.12: the level as the shared noise had it) */
@@ -5849,8 +5643,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         const uint32_t ln = je - j0;
                         uint32_t o = ((uint32_t)i * 23u + (uint32_t)pn * 5u) % ln;
                         float p = ph;
-#if PV_NZ_HALF                                  /* (at half the rate, each value twice: the noise is under 6 kHz) */
-                        const float i2 = 2.0f * inc;
+                        const float i2 = 2.0f * inc;   /* (at half the rate, each value twice: the noise is under 6 kHz) */
                         for (j = j0; j + 1 < je; j += 2, o += 2) {
                             float d = p - 0.5f * b, u, q;
                             d = d >= 0.5f ? d - 1.0f : d;
@@ -5866,35 +5659,6 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 pvs_t[1][j + 1 - j0] += zq;
                             }
                             p = advance(p, i2);
-                        }
-#else
-                        for (j = j0; j < je; j++, o++) {
-                            float d = p - 0.5f * b, u, q;
-                            d = d >= 0.5f ? d - 1.0f : d;
-                            u = d * iw;
-                            q = fm_maxf(1.0f - u * u, 0.0f);
-                            q *= q;
-                            q *= q;
-                            {
-                                const float z = q * (zr * pvs_n[0][o] + zz * pvs_n[1][o]);
-                                pvs_t[0][j - j0] += gl * z;
-                                pvs_t[1][j - j0] += gr * z;
-                            }
-                            p = advance(p, inc);
-                        }
-#endif
-                    } else if (g && pn < 2) {       /* (one of the two whose slips the others' noise follows: its
-                                                     * window, around its slip's middle) */
-                        float p = ph, *qq = pvs_q[pn];
-                        const float iw = ib * (PV_BX / 1.05f);
-                        for (j = j0; j < je; j++) {
-                            float d = p - 0.5f * b, u, q;
-                            d = d >= 0.5f ? d - 1.0f : d;
-                            u = d * iw;
-                            q = fm_maxf(1.0f - u * u, 0.0f);
-                            q *= q;
-                            qq[j - j0] = q * q;
-                            p = advance(p, inc);
                         }
                     }
                     pn++;
@@ -6000,21 +5764,13 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                 {                               /* the noise in the slips; the steady (under 0.4). Each section
                                                  * reads the step's noise from its own place (a quarter of the step
                                                  * on from the last's), so the sections' noise doesn't add up as one */
-                    const float *q0 = pvs_q[0], *q1 = pvs_q[pn > 1], *k0 = sg[0], *k1 = sg[1];
                     const float s0 = za > 0.0f ? sl : 0.0f, s1 = za > 0.0f ? sr : 0.0f;
                     const uint32_t ln = je - j0;
                     uint32_t o = (uint32_t)(g - 1) * (ln >> 2);
                     for (j = j0; j < je; j++, o = o + 1u < ln ? o + 1u : 0u) {
-                        const float zn = pvs_n[0][o], zr = zk * zn, zz = za * pvs_n[1][o], zs = zt * zn + zz;
-#if PV_OWN_NZ
+                        const float zn = pvs_n[0][o], zs = zt * zn + za * pvs_n[1][o];
                         pvs_t[0][j - j0] += s0 * zs;    /* (the slips' noise: the players' own, pv_run) */
                         pvs_t[1][j - j0] += s1 * zs;
-                        (void)q0, (void)q1, (void)k0, (void)k1, (void)zr;
-#else
-                        const float a0 = q0[j - j0], a1 = q1[j - j0];
-                        pvs_t[0][j - j0] += a0 * (k0[0] * zr + k0[2] * zz) + a1 * (k1[0] * zr + k1[2] * zz) + s0 * zs;
-                        pvs_t[1][j - j0] += a0 * (k0[1] * zr + k0[3] * zz) + a1 * (k1[1] * zr + k1[3] * zz) + s1 * zs;
-#endif
                     }
                 }
                 if (g == 1)
