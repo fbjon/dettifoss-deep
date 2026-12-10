@@ -17,8 +17,8 @@
  *   .. pink) · EDIT Osc (X-Wave, PW), Sub · Drive (Osc/Sub, Drive) · LFO LFO sends (each drone's two sends), Mods
  *   (Speed mod, Source, Delay mod, Cross-mod) · SEQ Partner, Pitch moves · FX Space (Repeats, Mix, Length, Mix),
  *   Details (Drive, Time, Damp, Type) · GLO Setup 1 (Fade, Morph, Scene time),
- *   Setup 2 (Tuning, Tune, Stereo, Pressure) (global); GLO held a second by itself: the build (PLAY there, on a build to test: a restart). The top bar shows a dot for each of a
- *   button's pages.
+ *   Setup 2 (Tuning, Tune, Stereo, Pressure) (global); GLO held a second by itself: the build (PLAY there, on a
+ *   build to test: a restart). The top bar shows a dot for each of a button's pages.
  *   OCT- / OCT+    the LFO's Wave I / Wave II (LFO I and II on screen): a tap is the next shape, round and
  *                  round; SEL + OCT the one before; lit while its wave is up
  * White keys: 16 scenes. Tap: recall (every value morphs there over the Scene time; a knob turned stops
