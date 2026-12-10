@@ -457,6 +457,8 @@ static int expect(const char *what, const char *val)
     else if (!strcmp(what, "snap"))                /* the Live pages' settings: Snap, the chords' Keys (0 P), the arp's
                                                     * tempo, the knobs' page */
         got = lv.snap;
+    else if (!strcmp(what, "dip"))                 /* Dip (SEL + Snap), % */
+        got = lv.dip;
     else if (!strcmp(what, "keys"))
         got = lv.mode;
     else if (!strcmp(what, "arp_bpm"))

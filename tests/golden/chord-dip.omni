@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): Dip (SEL + Snap) through the drones' glides between chords, at
+# Snap 50 (legato) with Dip 50 and 100, then Snap 100 with Dip 100. Not a test of its own.
+notips
+tap PLAY
+wait 1500
+wait 600
+wav chord-dip.wav
+kpage 1
+press SEL
+turn K1 10
+release SEL
+expect dip 50
+kpage 0
+tapkey 7
+wait 3000
+tapkey 13
+tapkey 4
+wait 3000
+kpage 1
+press SEL
+turn K1 10
+release SEL
+expect dip 100
+expect keys 0
+kpage 0
+tapkey 22
+tapkey 0
+wait 3000
+tapkey 20
+tapkey 2
+wait 3000
+kpage 1
+turn K1 10
+expect snap 100
+kpage 0
+tapkey 7
+wait 3000
+tapkey 13
+tapkey 4
+wait 3000
+wavstop

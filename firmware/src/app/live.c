@@ -113,8 +113,9 @@ static struct {
     uint8_t cr;                                /* ... its root, a pitch class */
     uint32_t save_t;                           /* when SAVE went down (a tap stores a step, a hold saves the project) */
     uint8_t save_sel;                          /* ... SEL held with it */
+    uint8_t dip;                               /* Dip, % (SEL + Snap) */
 } lv = {-1, 0, 0, -1, 0, 0, 0, 50, {0, 0, 0, 0}, 0, 0, -1, -1, 0, -1, 0, 0, 60, 12, 0, 0, 0, 0, 0, "", {0}, 0, 0, 0,
-        0, 0, 0, 90, 1, 0, 40, 0, 0, 0, 7, 100, 100, {0, 0, 0, 0}, 0, 0, 0, -1, 0, 0, 0, 0, 0};
+        0, 0, 0, 90, 1, 0, 40, 0, 0, 0, 7, 100, 100, {0, 0, 0, 0}, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0};
 
 /* THE THREE WAYS TO PLAY CHORDS (the chords' Keys, CHORDS' KNOB 4; a SEL tap on the Live page goes round them):
  *   P  roots and modifiers, as above
@@ -1021,14 +1022,28 @@ static void live_oct(int up)                   /* OCT- / OCT+ on the page: the r
         lv_send();
 }
 
-static void live_snap(int32_t e)               /* Snap (CHORDS' KNOB 1) */
+static int live_snap(int32_t e)                /* Snap (CHORDS' KNOB 1); 1: the top bar says it */
 {
-    int v = (int)lv.snap + (int)e * 5;
+    int v;
+    if (ui.btn >> B_SEL & 1u) {                /* SEL held: Dip, the drones' level through a change's glide */
+        ui.btn_used |= 1u << B_SEL;
+        v = (int)lv.dip + (int)e * 5;
+        lv.dip = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
+        dr_chord_dip(lv.dip);
+        scopy(ui.glab[0], "DIP");
+        itoa_u(lv.dip, ui.glab[1]);
+        scat(ui.glab[1], "%");
+        ui.glab_until = plat_ms() + 1500u;
+        ui.act_t = plat_ms();
+        return 1;
+    }
+    v = (int)lv.snap + (int)e * 5;
     lv.snap = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
     scopy(ui.glab[0], lv.snap < DR_SNAP_LEGATO ? "SNAP: WASH" : lv.snap < DR_SNAP_PAD ? "SNAP: LEGATO" : "SNAP: PAD");
     itoa_u(lv.snap, ui.glab[1]);
     ui.glab_until = plat_ms() + 1500u;
     ui.act_t = plat_ms();
+    return 0;
 }
 
 #define LV_NPRESET 16                           /* the PRESET encoder's: every Preset (two banks of NPLAY) */
@@ -1219,8 +1234,8 @@ static int live_knob(int i, int32_t e)         /* a knob on a page but PLAY (PLA
         return 1;
     }
     if (i == 0) {
-        live_snap(e);
-        ui.glab_until = 0;                     /* (its card says it) */
+        if (!live_snap(e))
+            ui.glab_until = 0;                 /* (its card says it) */
         return 1;
     }
     if (i == 3) {                              /* Keys (on the progression: the Way) */
@@ -1432,6 +1447,8 @@ static void live_restore(void)
     }
     lv.page = KP_PLAY;                         /* (the start: on PLAY) */
     lv.snap = proj.pl.snap > 100 ? 100 : proj.pl.snap;
+    lv.dip = proj.pl.dip > 100 ? 100 : proj.pl.dip;
+    dr_chord_dip(lv.dip);
     lv.mode = proj.pl.mode < LV_NMODE ? proj.pl.mode : LV_P;
     lv.hold = proj.pl.hold ? 1u : 0u;
     lv.height = (int8_t)(c < LV_H_LO ? LV_H_LO : c > LV_H_HI ? LV_H_HI : c);
@@ -1462,13 +1479,14 @@ static void live_restore(void)
 }
 static void live_keep(void)
 {
-    if (proj.pl.snap == lv.snap && proj.pl.mode == lv.mode && proj.pl.hold == lv.hold && proj.pl.height == lv.height &&
+    if (proj.pl.snap == lv.snap && proj.pl.dip == lv.dip && proj.pl.mode == lv.mode && proj.pl.hold == lv.hold && proj.pl.height == lv.height &&
         proj.pl.spread == lv.spread && proj.pl.oct == lv.oct && proj.pl.loct == lv.loct && proj.pl.abpm == lv.abpm &&
         proj.pl.adiv == lv.adiv && proj.pl.apat == lv.apat && proj.pl.alen == lv.alen && proj.pl.lsnd == lv.lsnd &&
         proj.pl.lglide == lv.lglide && proj.pl.lvib == lv.lvib && proj.pl.lpress == lv.lpr &&
         !memcmp(proj.pl.mix, lv.mix, sizeof lv.mix))
         return;
     proj.pl.snap = lv.snap;
+    proj.pl.dip = lv.dip;
     proj.pl.mode = lv.mode;
     proj.pl.hold = lv.hold;
     proj.pl.height = lv.height;
