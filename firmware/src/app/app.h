@@ -81,6 +81,9 @@ typedef struct {                         /* THE PLAYER'S SETTINGS on the Live pa
     uint8_t lglide, lvib, lpress;        /* ... its Glide (10 ms), Vibrato and Press (%) */
     int8_t mix[4];                       /* the Mix page: the drones', pad's, lead's, arp's levels, dB over their own
                                          * (0, so a project from before them loads as it sounded); -31 off */
+    int8_t ex[2];                        /* ALGORITHM, the expression: the background's, the lead's, -100..100 (0 the
+                                         * sound as set, as a project from before it loads) */
+    uint8_t etg;                         /* ... what it's aimed at: 0 the background, 1 the lead, 2 both */
 } player_t;
 
 #define PG_MAX 240                       /* the steps of every section together, at most */

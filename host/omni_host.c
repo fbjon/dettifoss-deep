@@ -463,6 +463,13 @@ static int expect(const char *what, const char *val)
         got = lv.abpm;
     else if (!strcmp(what, "kpage"))
         got = lv.page;
+    else if (!strcmp(what, "expr"))                /* ALGORITHM, the expression: the background's, the lead's (-100..100),
+                                                    * what it's aimed at (0 background, 1 lead, 2 both) */
+        got = lv.ex[0];
+    else if (!strcmp(what, "expr_lead"))
+        got = lv.ex[1];
+    else if (!strcmp(what, "expr_aim"))
+        got = lv.etg;
     else if (!strcmp(what, "lead_sound"))          /* the Lead page: Sound (0 the Preset's), the kind sent, Glide
                                                     * (ms), Vibrato, Press (%) */
         got = lv.lsnd;
