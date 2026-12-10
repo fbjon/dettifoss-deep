@@ -503,6 +503,10 @@ static int proj_load(void)
     if (proj.mtime > 100u)
         proj.mtime = MTIME_DEF;
     memset(proj.gkey_old, 0, sizeof proj.gkey_old);
+    for (i = 0; i < 4; i++)                    /* no gesture latched at the start: the FM-1 starts on the Live page,
+                                                * whose keys can't let one go (a Shift or Snarl latched on Niagara
+                                                * Drift's pages came back with every start) */
+        proj.par[P_GL_0 + i] = proj.par[P_GL_4 + i] = 0;
     if (proj.pl.set == 1u) {                   /* saved before the lead's: those as at the start */
         player_lead_defaults();
         proj.pl.set = 2u;
