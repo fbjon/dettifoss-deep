@@ -41,10 +41,13 @@ static const int16_t PRESET_CHANGES[][PRESET_N + 1] = {
      * sweeps through each note's harmonics whistled), sine subs and none under drone II (its square had put a low
      * hum under the third), both waves a softer saw at one level, little delay wobble and Drift. Measured on a held
      * Amaj7 against Niagara: the same loudness, half the movement (each third-octave band's spread over time, 2.2 dB
-     * against 5.5), 2 dB less over 3 kHz */
+     * against 5.5), 2 dB less over 3 kHz. Under its Bowed pad (Frej, 2026-12-10): the pad at Thickness 100, the drones
+     * about 12 dB under it, a short light Hall and no delay, as the Bowed pad was tuned; the expression knob plays
+     * its dynamics */
     {P_PULSE, 0, I_(GP_FLFO_DEPTH), 35, II_(GP_FLFO_DEPTH), -35, I_(GP_RESO), 100, II_(GP_RESO), 100, P_SUBW_0, 1,
-     P_SUBW_1, 1, II_(GP_MIX), 0, I_(GP_WAVE), 60, II_(GP_WAVE), 60, I_(GP_LEVEL), 66, II_(GP_LEVEL), 66,
-     P_DLY_LFO_DEPTH, 5, P_DLY_MIX, 18, P_DRIFT, 15, P_LFO_W2, 1, -1},
+     P_SUBW_1, 1, II_(GP_MIX), 0, I_(GP_WAVE), 60, II_(GP_WAVE), 60, I_(GP_LEVEL), 35, II_(GP_LEVEL), 35,
+     P_DLY_LFO_DEPTH, 5, P_DLY_MIX, 0, P_REV_TYPE, 1, P_REV_MIX, 18, P_REV_LEN, 35, P_DRIFT, 15, P_LFO_W2, 1,
+     P_THICK, 100, -1},
     /* P2 WIDE: Niagara's starting sound (0.2's P1) without its Swell, whose breath had dipped the level by 12 dB
      * under a chord; the filters still breathe against each other. Levels 3 dB under Niagara's, with P1 */
     {P_PULSE, 0, I_(GP_LEVEL), 68, II_(GP_LEVEL), 55, -1},
