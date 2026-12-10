@@ -1021,14 +1021,28 @@ static void live_oct(int up)                   /* OCT- / OCT+ on the page: the r
         lv_send();
 }
 
-static void live_snap(int32_t e)               /* Snap (CHORDS' KNOB 1) */
+static int live_snap(int32_t e)                /* Snap (CHORDS' KNOB 1); 1: the top bar says it */
 {
+    static uint8_t way = DR_SNAP_WAY;
+    static const char *const WAY[] = {"NEW NOTES", "GLIDE", "GLIDE+DIP", "DIP+FILTER"};
     int v = (int)lv.snap + (int)e * 5;
+    if (ui.btn >> B_SEL & 1u) {                /* SEL held: the drones' way in Snap's pad part (dr_snap_way) */
+        ui.btn_used |= 1u << B_SEL;
+        v = (int)way + (e > 0 ? 1 : -1);
+        way = (uint8_t)(v < 0 ? 0 : v > 3 ? 3 : v);
+        dr_snap_way(way);
+        scopy(ui.glab[0], "DRONES");
+        scopy(ui.glab[1], WAY[way]);
+        ui.glab_until = plat_ms() + 1500u;
+        ui.act_t = plat_ms();
+        return 1;
+    }
     lv.snap = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
     scopy(ui.glab[0], lv.snap < DR_SNAP_LEGATO ? "SNAP: WASH" : lv.snap < DR_SNAP_PAD ? "SNAP: LEGATO" : "SNAP: PAD");
     itoa_u(lv.snap, ui.glab[1]);
     ui.glab_until = plat_ms() + 1500u;
     ui.act_t = plat_ms();
+    return 0;
 }
 
 #define LV_NPRESET 16                           /* the PRESET encoder's: every Preset (two banks of NPLAY) */
@@ -1219,8 +1233,8 @@ static int live_knob(int i, int32_t e)         /* a knob on a page but PLAY (PLA
         return 1;
     }
     if (i == 0) {
-        live_snap(e);
-        ui.glab_until = 0;                     /* (its card says it) */
+        if (!live_snap(e))
+            ui.glab_until = 0;                 /* (its card says it) */
         return 1;
     }
     if (i == 3) {                              /* Keys (on the progression: the Way) */

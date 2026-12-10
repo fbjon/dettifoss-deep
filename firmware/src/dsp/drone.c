@@ -901,6 +901,12 @@ static int chord_on[DR_NGROUPS];
 static int16_t chs_main[DR_NGROUPS], chs_iv[DR_NGROUPS];
 static uint8_t chs_pon[DR_NGROUPS], ch_on, ch_bp;   /* ch_bp: each drone's bridge voices still to take the old notes */
 static float ch_ms, ch_pa = 1.0f, ch_pa0 = 1.0f, ch_pat = 0.15f, ch_prev = 1.0f, ch_brel = 0.5f, ch_pr, ch_k;
+/* Snap's pad part, the drones' way (dr_snap_way): 0 new notes at once, the old ones in the bridge voices; 1 a quick
+ * glide, no new oscillators; 2 that glide under a dip in level (down to ch_fl as it glides, ch_dn a sample's step,
+ * back up over ch_pat); 3 the dip in the filters too (ch_fo octaves down, chord_run) */
+static uint8_t snap_way = DR_SNAP_WAY;
+static float ch_fl = 1.0f, ch_dn, ch_fo;
+void dr_snap_way(int w) { snap_way = (uint8_t)(w < 0 ? 0 : w > 3 ? 3 : w); }
 #define XV_N 8                                   /* the bridge voices: two changes' old notes at once (a third takes the
                                                   * quietest) */
 typedef struct {
@@ -1294,6 +1300,7 @@ void dr_init(void)
         xv_n[g] = 0;
     ch_bp = 0;
     ch_pa = ch_pa0 = 1.0f;
+    ch_dn = ch_fo = 0.0f;
     ch_pr = 0.0f;
     cr.g = cr.g0 = cr.q = cr.q0 = cr.b = cr.b0 = 1.0f;
     cr.bk = cr.bkr = 0;
@@ -1840,6 +1847,10 @@ static float snap_ms(int s)
 }
 static float snap_att(int s) { return s < DR_SNAP_PAD ? 0.25f : 0.25f - 0.19f * snap_part(s, DR_SNAP_PAD, 100); }
 static float snap_brel(int s) { return s < DR_SNAP_PAD ? 0.6f : 0.6f - 0.3f * snap_part(s, DR_SNAP_PAD, 100); }
+/* the glide ways' pad part: legato's glide on down, 50 ms at 67 to 20 ms at 100 (evenly in log time); the dip's floor,
+ * -6 dB to -14 dB */
+static float snap_gms(int s) { return 50.0f * fm_exp2f(-1.3219281f * snap_part(s, DR_SNAP_PAD, 100)); }
+static float snap_floor(int s) { return 0.5f - 0.3f * snap_part(s, DR_SNAP_PAD, 100); }
 static void chord_swap(void)                     /* each drone starts for its new notes */
 {
     int g;
@@ -2181,7 +2192,7 @@ static void chord_go(int on, int snap)            /* on: 0 let go, 1 the chord s
     cr.bk = (uint8_t)(on && ch_on && grp[0].con && fm_fabsf(grp[0].cp - (float)chs_main[0] * 0.01f) < 0.001f);
     cr.bkr = 0;
     ch_on = (uint8_t)on;
-    ch_ms = snap_ms(snap);
+    ch_ms = snap >= DR_SNAP_PAD && snap_way ? snap_gms(snap) : snap_ms(snap);
     mac_dirty = 1;                               /* the voicing under a chord (macro_apply) */
     if (cr.rest) {                               /* back in from the rest: over the attack */
         cr.rest = cr.rp = 0;
@@ -2198,7 +2209,16 @@ static void chord_go(int on, int snap)            /* on: 0 let go, 1 the chord s
         }
     }
     chord_swap();
-    if (snap >= DR_SNAP_PAD && fade > 0.0f) {    /* a pad's: the old notes into the bridge voices, the new ones in */
+    if (snap >= DR_SNAP_PAD && fade > 0.0f && snap_way) {   /* the glide ways: the same voices, gliding */
+        ch_pr = 1.0f;
+        ch_brel = snap_brel(snap);
+        ch_k = snap_cut(snap);
+        if (snap_way >= 2) {                     /* under a dip: down as it glides, back up over the attack */
+            ch_fl = fm_minf(snap_floor(snap), ch_pa);
+            ch_dn = (ch_pa - ch_fl) / (ch_ms * 0.001f * DR_SR) + 1e-9f;
+            ch_pat = snap_att(snap);
+        }
+    } else if (snap >= DR_SNAP_PAD && fade > 0.0f) {   /* a pad's: the old notes into the bridge voices, the new ones in */
         ch_prev = ch_pa0 + (ch_pa - ch_pa0);     /* (where the last attack had got to: the old notes' level) */
         ch_bp = (1u << DR_NGROUPS) - 1u;
         ch_pa = ch_pa0 = 0.0f;
@@ -2227,8 +2247,15 @@ static void chord_run(uint32_t n)                /* the attack, the release and 
     cr.g0 = cr.g;
     if (cr.gr != 0.0f)
         rest_run(n);
-    if (ch_pa < 1.0f)
+    if (ch_dn > 0.0f) {                          /* a glide way's dip, going down */
+        ch_pa -= (float)n * ch_dn;
+        if (ch_pa <= ch_fl) {
+            ch_pa = ch_fl;
+            ch_dn = 0.0f;
+        }
+    } else if (ch_pa < 1.0f)
         ch_pa = fm_minf(ch_pa + (float)n * (1.0f / (ch_pat * DR_SR)), 1.0f);
+    ch_fo = snap_way == 3 ? 2.0f * (1.0f - ch_pa) : 0.0f;   /* (octaves) */
     if (ch_pr > 0.0f)
         ch_pr = fm_maxf(ch_pr - (float)n * (1.0f / (ch_brel * DR_SR)), 0.0f);
     cr.q0 = ch_pa0 * cr.g0;
@@ -3101,7 +3128,7 @@ static DR_RAM_CODE void render_group(int g, uint32_t n)
     const float tune = 12.0f * fm_log2f(1.0f + (float)par[P_TUNE] * (1.0f / 4400.0f)),   /* A in Hz, as semitones */
                 target = v->con ? v->cp : (float)p[GP_PITCH] * 0.01f;   /* a chord's note, or the Pitch */
     /* the cutoff, 0..1000 = log2 20 .. log2 18000 */
-    const float cut_t = 4.32192809f + pv[GP_CUTOFF] * 0.00981378f;
+    const float cut_t = 4.32192809f + pv[GP_CUTOFF] * 0.00981378f - (g || !cr.bk ? ch_fo : 0.0f);
     /* the links, on drone II: hard sync, pitch link, cross-mod (12 octaves a unit of drone I's sound, at
      * the top: its sound is about +-0.3, so +-3.6 octaves) */
     const int link = g == 1 && par[P_PLINK] && !v->con;

@@ -354,6 +354,10 @@ void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock win
                                                 * 8 level (dB, -24 .. 6) */
 #define DR_SNAP_LEGATO 34                      /* Snap's three parts: 0 .. 33 a wash, 34 .. 66 legato, 67 .. 100 a pad's */
 #define DR_SNAP_PAD 67                         /* attack (drone.c, snap_ms) */
+#ifndef DR_SNAP_WAY
+#define DR_SNAP_WAY 0                          /* the drones in Snap's pad part: 0 new notes (bridge voices), 1 a glide, */
+#endif                                         /* 2 a glide under a dip in level, 3 and in the filters (dr_snap_way) */
+void dr_snap_way(int w);
 
 /* the render (audio ISR): n stereo frames, 24-bit in int32; gain Q12 (the MASTER pot) */
 void dr_render(int32_t *out_lr, uint32_t n, uint32_t gain_q12);
