@@ -10,6 +10,12 @@
 #ifndef OM_VERSION                       /* a release build passes its own (tools/build.py --release) */
 #define OM_VERSION "DEV"
 #endif
+#ifndef OM_BUILD                         /* the build's own name: git describe, then OM_TAG's (tools/build.py) */
+#define OM_BUILD "unknown"
+#endif
+#ifndef OM_TAGGED                        /* 1: a release built from its own tag (the start doesn't show the build) */
+#define OM_TAGGED 0
+#endif
 #define PROJ_MAGIC 0x31504444u           /* "DDP1": Niagara Drift's "DRN1" saves, in the same sectors, aren't read */
 #define PROJ_FORMAT 49u                  /* 49: the parts' LFOs (48's read, those as they were);
                                           * 48: the lead's attack and release, the arp's attack and pluck (47's

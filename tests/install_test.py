@@ -70,7 +70,8 @@ class FakeFM1:
     """a MIDI backend with one FM-1 on it"""
 
     def __init__(self, image, identity="FM-1_015", name="FM-1", unplug_after=None, after_write="FM-1_900",
-                 stall_after=None, bad_addr=None, stored=None, nobj=8, safe=False, answer="sel"):
+                 stall_after=None, bad_addr=None, stored=None, nobj=8, safe=False, answer="sel", build=None):
+        self.build = build                    # the firmware's name for its build; None: a firmware without one
         self.image, self.unplug_after, self.after_write = image, unplug_after, after_write
         self.stored = stored                  # Niagara Drift's objects {obj: bytes}; None: no backup commands
         self.nobj = nobj                      # objects this firmware knows (older ones: 4, no Presets bank; 5, no
@@ -150,6 +151,11 @@ class FakeFM1:
 
     def rx(self, d):
         if self.nd(d):
+            return
+        u = I.unpack7(d[1:-1])
+        if self.build is not None and len(u) == 8 and u[:3] == b"\x00\x59\x76":   # the build's name, 31 a page
+            t = (self.build.encode() + bytes(93))[31 * u[6]:31 * u[6] + 31]
+            self.tx(I.nd_msg(0x76, bytes([u[6]]) + t))
             return
         if d == I.HS_QUERY:
             t = self.identity.encode()
@@ -262,6 +268,11 @@ def installs():
     dev = FakeFM1(image, identity="FM-1_905", name="Felucca")
     rc, out, err = cli(["--info"], dev)
     ok(rc == 0 and "FM-1_905" in out and "running" in out and dev.upgrades == 0, "--info: identity of the connected FM-1")
+
+    dev = FakeFM1(image, identity="FM-1_800", build="DEV v0.1-12-g8e75766+ a profiling build with a long name")
+    rc, out, err = cli(["--info"], dev)
+    ok(rc == 0 and "build: DEV v0.1-12-g8e75766+ a profiling build with a long name\n" in out,
+       "--info: the build's name, over two pages")
 
     dev = FakeFM1(image, identity="ota-FM-1_900", name="Felucca Update")
     rc, out, err = cli(["--info"], dev)
