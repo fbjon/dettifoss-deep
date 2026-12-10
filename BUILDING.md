@@ -77,6 +77,12 @@ On macOS with podman instead of Docker, put a `docker` script that runs `exec po
 on your PATH. `OM_JOBS` (default 4) limits parallel compiles: a podman machine drops
 connections when many containers start at once.
 
+The firmware knows its build: `git describe --tags --always --dirty=+` (a `+` when the tree
+differs from the commit), then `OM_TAG` if set, a name for a one-off build such as
+`OM_TAG=bowed-prof-11 ./build.sh`. Holding GLO for a second shows it, the start screen shows it
+unless the build is a release made from its own tag, and `tools/fm1_install.py --info` and
+`tools/fm1_cpu.py` print it. Without git it is `unknown`.
+
 Build option: `OM_CDC=1` adds Felucca's USB serial function (off by default: one plain
 MIDI interface).
 

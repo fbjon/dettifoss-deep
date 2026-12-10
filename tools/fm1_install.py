@@ -267,6 +267,19 @@ def nd_transact(link, cmd, body, want, tries=3):
     return None
 
 
+def nd_build(link):
+    """the firmware's own name for its build ("DEV v0.1-3-g8e75766+"), or None from a firmware without one"""
+    name = b""
+    for page in range(4):
+        r = nd_transact(link, 0x76, bytes([page]), lambda r, p=page: len(r) == 32 and r[0] == p, tries=2)
+        if r is None:
+            return None
+        name += r[1:]
+        if 0 in r[1:]:
+            break
+    return name.split(b"\0")[0].decode("ascii", "replace")
+
+
 def nd_backup(link):
     """{obj: bytes} (b"" when none is stored), or None: this firmware can't make a backup. Each object is read twice:
     one that changed meanwhile (a save while it was read) is refused, as Melodee's are"""
@@ -602,9 +615,14 @@ def run(a, backend, out, ask):
         dev = up.find()
         if not dev:
             raise not_found(up)
-        dev.link.close()
+        try:
+            build = None if dev.id.loader else nd_build(dev.link)
+        finally:
+            dev.link.close()
         mode = "update loader (update not finished)" if dev.id.loader else "running"
         print(f"{dev.id.text}  [{mode}]  port: {dev.name}", file=out)
+        if build:
+            print(f"build: {build}", file=out)
         return 0
     if a.backup is not None or a.restore:
         dev = up.find()

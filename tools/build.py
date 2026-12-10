@@ -58,6 +58,7 @@ SDK_SHA256 = {
 
 PRODUCT = "FM-1_800"                # package identity; release builds are FM-1_8XXYYZZ (see main)
 VERSION = None                      # FELUCCA_VERSION for release builds (default: firmware/src/ui.c)
+RELEASE = None                      # --release's X.Y, as given
 
 
 def toolchain():
@@ -208,6 +209,22 @@ def build_loader():
 
 # ---- app
 
+def build_name():
+    """the build's own name, and whether it is a release built from its own tag: git describe (+ when the tree differs
+    from the commit), then OM_TAG if set (a name for a one-off build, such as a profiling build). Without git (a source
+    archive): the tag the CI was started from, else "unknown"."""
+    try:
+        d = subprocess.run(["git", "describe", "--tags", "--always", "--dirty=+"], cwd=SRC, capture_output=True,
+                           text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        d = ""
+    if not d and os.environ.get("GITHUB_REF_TYPE") == "tag":
+        d = os.environ.get("GITHUB_REF_NAME", "")
+    tag = os.environ.get("OM_TAG", "").strip()
+    name = re.sub(r"[^A-Za-z0-9._+/:= -]", "", " ".join(x for x in (d or "unknown", tag) if x))[:63]
+    return name, bool(RELEASE) and d == f"v{RELEASE}" and not tag
+
+
 def build_app():
     flags = [*CFLAGS, *FPU, "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
     for flag in ("OM_CDC", "OM_CLOCK_TEST", "OM_RAM_CODE", "OM_CPU2", "OM_RAILS"):
@@ -219,6 +236,9 @@ def build_app():
     flags.append(f'-DFELUCCA_ID="{PRODUCT}"')
     if VERSION:
         flags.append(f'-DOM_VERSION="{VERSION}"')
+    name, tagged = build_name()
+    flags += [f'-DOM_BUILD="{name}"', f"-DOM_TAGGED={int(tagged)}"]
+    print(f"build    {name}" + (" (the release's tag)" if tagged else ""))
     o2 = [f if f != "-Os" else "-O2" for f in flags]
     units = [("cc", "-c", FW / "crt0.S", "-o", OUT / "crt0.o"),
              ("cc", "-c", FW / "hal" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
@@ -396,7 +416,7 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION
+    global PRODUCT, VERSION, RELEASE
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y[.Z]", help="release build: identity FM-1_8XXYYZZ, version string X.Y[.Z]")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
@@ -412,6 +432,7 @@ def main():
         PRODUCT = "FM-1_8%02d%02d%02d" % (int(m[1]), int(m[2]), int(m[3] or 0))
         VERSION = a.release.upper().replace("-", " ")   # "0.1-beta": the startup screen's "dettifoss-deep 0.1 beta"
         name = f"dettifoss-deep-{a.release}.fwsc"
+        RELEASE = a.release
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:

@@ -17,7 +17,7 @@
  *   .. pink) · EDIT Osc (X-Wave, PW), Sub · Drive (Osc/Sub, Drive) · LFO LFO sends (each drone's two sends), Mods
  *   (Speed mod, Source, Delay mod, Cross-mod) · SEQ Partner, Pitch moves · FX Space (Repeats, Mix, Length, Mix),
  *   Details (Drive, Time, Damp, Type) · GLO Setup 1 (Fade, Morph, Scene time),
- *   Setup 2 (Tuning, Tune, Stereo, Pressure) (global). The top bar shows a dot for each of a
+ *   Setup 2 (Tuning, Tune, Stereo, Pressure) (global); GLO held a second by itself: the build. The top bar shows a dot for each of a
  *   button's pages.
  *   OCT- / OCT+    the LFO's Wave I / Wave II (LFO I and II on screen): a tap is the next shape, round and
  *                  round; SEL + OCT the one before; lit while its wave is up
@@ -2949,7 +2949,9 @@ static void draw_splash(uint32_t t0)
                 }
         sp_text(14, 16 + rise, y0, &FONT_L, "DETTIFOSS", tq, SP_NAME);
         sp_text(14, 48 + rise, y0, &FONT_L, "DEEP", tq, SP_NAME2);
-        sp_text(14, 214, y0, &FONT_S, ver, tq, SP_VER);
+        sp_text(14, OM_TAGGED ? 214 : 200, y0, &FONT_S, ver, tq, SP_VER);
+        if (!OM_TAGGED)                                              /* a build not from a release's tag: which */
+            sp_text(14, 218, y0, &FONT_S, OM_BUILD, tq, SP_VER);
         if (lit < 16) {                                              /* from black, and back to it */
             uint32_t n = cv_w * cv_h, j;
             for (j = 0; j < n; j++)
@@ -3718,6 +3720,65 @@ static void draw_remote(void)
     cv_blit(0, 60);
 }
 
+/* THE BUILD: GLO held a second by itself (no knob turned, nothing else pressed) shows which firmware this is, its
+ * version and the build's own name (app.h's OM_BUILD: git describe, and a one-off build's tag), till it's let go;
+ * then the page it peeked, back where it was, as any hold of GLO */
+#define VER_HOLD_MS 1000u
+static uint8_t ver_drawn;
+static int ver_wanted(void)
+{
+    return ui.hold_btn == B_GLO && ui.btn == 1u << B_GLO && !ui.keys && !ui.hold_turned &&
+           plat_ms() - ui.hold_t >= VER_HOLD_MS;
+}
+static int32_t ver_lines(const felucca_font_t *f, int32_t y, const char *s, uint16_t c)   /* s across lines at
+                                                        * spaces (a word too wide: where it reaches); the last y */
+{
+    char ln[64];
+    while (*s) {
+        int32_t n = 0, cut = 0;
+        while (s[n] && n < (int32_t)sizeof ln - 1) {
+            ln[n] = s[n];
+            ln[n + 1] = 0;
+            if (text_w(f, ln) > 224)
+                break;
+            n++;
+            if (!s[n] || s[n] == ' ')
+                cut = n;
+        }
+        if (!s[n] || n == (int32_t)sizeof ln - 1 || !cut)
+            cut = n ? n : 1;
+        ln[cut] = 0;
+        text_c(120, y, f, ln, c);
+        y += (int32_t)f->h + 2;
+        s += cut;
+        while (*s == ' ')
+            s++;
+    }
+    return y;
+}
+static __attribute__((noinline)) void draw_version(void)   /* (its buffers off the page's deepest chain) */
+{
+    char v[24], *q = scopy(v, "version ");
+    const char *p = OM_VERSION;
+    if (ver_drawn)
+        return;
+    ver_drawn = 1;
+    for (; *p && q < v + sizeof v - 1; p++)
+        *q++ = (char)(*p >= 'A' && *p <= 'Z' ? *p + 32 : *p);
+    *q = 0;
+    lcd_fill(0, 0, 240, 240, LK_BG);
+    cv_begin(240, 120, LK_BG);
+    text_c(120, 34, &FONT_L, "DETTIFOSS", LK_WHITE);
+    text_c(120, 66, &FONT_L, "DEEP", LK_WHITE);
+    text_c(120, 104, &LK_F_SOUND, v, LK_LABEL);
+    cv_blit(0, 0);
+    cv_begin(240, 120, LK_BG);
+    text_c(120, 12, &LK_F_SMALL, "build", LK_LABEL);
+    ver_lines(&LK_F_SOUND, 36, OM_BUILD, LK_WHITE);
+    cv_blit(0, 120);
+    sp_msg("DETTIFOSS DEEP", v);
+}
+
 void ui_frame(void)
 {
     input();
@@ -3745,6 +3806,18 @@ void ui_frame(void)
             ui.frame++;
             return;
         }
+    }
+    if (ver_wanted()) {
+        draw_version();
+        leds();
+        ann_tick(plat_ms());
+        ui.frame++;
+        return;
+    }
+    if (ver_drawn) {                                                  /* the build shown: every band drawn afresh */
+        ver_drawn = 0;
+        ui.sig[0] = ui.sig[1] = ui.sig[2] = 0;
+        lcd_fill(0, 0, 240, 240, LK_BG);
     }
     lk_frame();
     leds();

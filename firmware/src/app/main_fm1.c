@@ -573,6 +573,18 @@ static void dbg_service(void)
         backup_cmd(ota_dec[2], ota_dec + 6, d - 7u);
     } else if (d == 7u && ota_dec[2] == 0x11) {
         ota_reply_identity();
+    } else if ((d == 7u || d == 8u) && ota_dec[2] == 0x76) {   /* the build's name (app.h), 31 characters a page:
+                                                                 * [page] -> [page] and those, 0 past its end */
+        static const char name[] = OM_VERSION " " OM_BUILD;
+        const uint32_t pg = d == 8u ? ota_dec[6] : 0u;
+        uint8_t b[32];
+        uint32_t i, k;
+        b[0] = (uint8_t)pg;
+        for (i = 1; i < 32u; i++) {
+            k = 31u * pg + i - 1u;
+            b[i] = k < sizeof name ? (uint8_t)name[k] : 0u;
+        }
+        ota_send_msg(0x76, b, sizeof b);
     } else if (d == 7u && ota_dec[2] == 0x7C) {     /* the MIDI clock in (v0.3, step 3): ui_clock_stats */
         uint32_t w[8];
         uint8_t b[32];

@@ -17,7 +17,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fm1_install import PORT_RE, MidoBackend, pack7, pair_output, unpack7  # noqa: E402
+from fm1_install import PORT_RE, MidoBackend, nd_build, pack7, pair_output, unpack7  # noqa: E402
 
 QUERY = b"\xF0" + pack7(bytes([0x00, 0x59, 0x7E, 0, 0, 0, 0xFF])) + b"\xF7"
 
@@ -98,6 +98,11 @@ def cores(link, test=None):
     print(f"supplies  boot {rails(rboot)}; now {rails(rnow)}")
 
 
+def show_build(link):
+    """the build measured, first, so that runs of different builds don't get mixed up"""
+    print(f"build     {nd_build(link) or '(a firmware without its name)'}")
+
+
 def main():
     if "--cores" in sys.argv[1:]:
         be = MidoBackend()
@@ -110,6 +115,7 @@ def main():
             test = sys.argv[i + 1] if len(sys.argv) > i + 1 else None
             if test is not None and test not in TESTS:
                 sys.exit(f"fm1_cpu: --cores TEST is one of {', '.join(TESTS)}")
+            show_build(link)
             cores(link, test)
         finally:
             link.close()
@@ -123,6 +129,7 @@ def main():
     link = be.open(ins[0], out)
     loads, first, last = [], None, None
     try:
+        show_build(link)
         end = time.monotonic() + secs
         while time.monotonic() < end:
             link.drain()
