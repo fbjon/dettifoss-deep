@@ -318,6 +318,7 @@ static void tips_run(void)                             /* each frame: a tip wait
     ui.msg_until = plat_ms() + TIP_MS;
 }
 int ui_dirty(void) { return ui.dirty != 0; }
+void ui_mark_dirty(void) { mark_dirty(); }
 
 static void itoa_u(uint32_t v, char *b)
 {
