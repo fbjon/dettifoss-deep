@@ -12,7 +12,11 @@
 #endif
 #define FM1_CPU1 OM_CPU2          /* (before the first HAL header: fm1_irq.h and fm1_sys.h read it) */
 #define FM1_CPU1_FALLBACK 1       /* a misread, a fault or a late job: one core until power-off, no restart */
+#if OM_PROF
+#define FM1_CPU1_TIMEOUT_US 5500u /* (profiling: room to see a long job without losing the second core) */
+#else
 #define FM1_CPU1_TIMEOUT_US 5000u /* a job not back 5 ms after its hand-over: retired inside the block (5.8 ms) */
+#endif
 #include "fm1_time.h"
 #include "fm1_sys.h"
 #include "fm1_irq.h"

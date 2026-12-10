@@ -34,6 +34,13 @@
 #endif
 
 #define BARRIER() __asm__ volatile("" ::: "memory")
+#if OM_PROF
+dr_prof_t dr_prof;
+#define PROF_T() (dr_prof.tick ? dr_prof.tick() : 0u)
+#define PROF_LAP(k) do { const uint32_t u_ = PROF_T(); dr_prof.cur[k] += u_ - pt_; pt_ = u_; } while (0)
+#else
+#define PROF_LAP(k) do { } while (0)
+#endif
 #define CR 16u                                  /* control rate: one update every 16 samples */
 #define BLK 256u
 
@@ -5332,7 +5339,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
         dF = (pv.F - F0) * (float)cr / (float)n;
         Fs = fm_fabsf(pv.Ft - pv.F) < 0.002f;    /* (the bow's force still: its players' steering kept mid-stroke) */
     }
-#if PV_BUDGET
+#if PV_BUDGET || OM_PROF
     if (pk->force > 0.0f) {                     /* the players' work this block, by what each is doing */
         int u = 0, st = 0;
         for (i = 0; i < DR_PAD_N; i++) {
@@ -5344,7 +5351,14 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                 st += v->hv > 0.0f && v->ta >= 0.0f && v->ta < (float)n * (1.0f / DR_SR);
             }
         }
+#if OM_PROF
+        dr_prof.cur[16] = (uint32_t)(u > 0 ? u : 0);
+        dr_prof.cur[17] = (uint32_t)st;
+#endif
 #if PV_BUDGET
+#if OM_PROF
+        if (!(dr_prof.flags & 2u))
+#endif
         {
             const int B = PV_BUDGET - (pvd_ran ? PV_BUDGET_SET : 0);
             while (u > B) {                     /* the quietest held old note ends */
@@ -5385,6 +5399,9 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                 w->ga = 0.0f;
             }
         }
+#endif
+#if OM_PROF
+        dr_prof.cur[19] = (uint32_t)(u > 0 ? u : 0);
 #endif
         pvd_ran = 0;
     }
@@ -5881,7 +5898,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         }
                     }
                     pn++;
-#if PV_BUDGET
+#if PV_BUDGET || OM_PROF
                     v->cut &= (uint8_t)~128u;
 #endif
                     if (v->xm1 > 0.0f) {            /* a turn: the motion mirrored, which for this wave is the same
@@ -5942,7 +5959,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         }
                     } else if (ru > PV_RUMIN && !(PV_BUDGET && (v->cut & 32u))) {   /* irregular slipping: an extra
                                                      * slip a period */
-#if PV_BUDGET
+#if PV_BUDGET || OM_PROF
                         v->cut |= 128u;
 #endif
                         const float b2 = fm_minf(2.0f * b, 0.5f), k2 = (b2 - 1.0f) / b2;
@@ -6002,7 +6019,13 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                 }
                 if (g == 1)
                     pvx_mix(F);
+#if OM_PROF
+                const uint32_t pq_ = PROF_T();
+#endif
                 pvs_body(g - 1, j0, je);
+#if OM_PROF
+                dr_prof.cur[9] += PROF_T() - pq_;
+#endif
 #if !BOWED_FULL
                 pvw_any = 1;
 #endif
@@ -6010,7 +6033,13 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
         }
 #if !BOWED_FULL
         if (pvw_any) {
+#if OM_PROF
+            const uint32_t pw_ = PROF_T();
+#endif
             pvw_run(j0, je);
+#if OM_PROF
+            dr_prof.cur[10] += PROF_T() - pw_;
+#endif
         }
 #endif
         pv_tt = pv_tt + dt >= 600.0f ? pv_tt + dt - 600.0f : pv_tt + dt;   /* (a jump in the wander each 10 min) */
@@ -6069,13 +6098,23 @@ static void snd_part(int i)                      /* the part i just added to the
 void dr_pad_run(void)
 {
     uint32_t j;
+#if OM_PROF
+    const uint32_t pj_ = PROF_T();
+#endif
     for (j = 0; j < pad_k; j++)
         padl[j] = padr[j] = 0.0f;
     pvd_flush();                                 /* (PV_DEFER: a change's setup, here on the pad's core) */
     if (pad_voices)
         pv_run(pad_k);
+#if OM_PROF
+    const uint32_t ps_ = PROF_T();
+#endif
     if (snd_on)
         snd_part(0);
+#if OM_PROF
+    dr_prof.cur[11] += PROF_T() - ps_;
+    dr_prof.cur[8] += PROF_T() - pj_;
+#endif
 #if PAD_AHEAD
     return;                                      /* (the arp and the lead: dr_render, on the other core) */
 #endif
@@ -6200,10 +6239,23 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
      * six presets measured are within +-2.3 dB, 0 on average) */
     const float m = (float)gain_q12 * (1.0f / 4096.0f), over = fm_maxf((m - 0.8f) * 5.0f, 0.0f);
     const float gain = fm_minf(m, 0.8f) * 1.78f * (1.0f + 4.0f * over), mout = fm_exp2f(-0.72f * fm_log2f(1.0f + 4.0f * over));
+#if OM_PROF
+    uint32_t pt_ = PROF_T();
+    const uint32_t p0_ = pt_;
+    {
+        int q_;
+        for (q_ = 0; q_ < DR_PROF_N; q_++)
+            dr_prof.cur[q_] = 0u;
+    }
+#endif
     drain();
     if (mac_dirty || mv_moving) {
         macro_apply(n);
+#if OM_PROF
+        dr_prof.cur[18] = 1u;
+#endif
     }
+    PROF_LAP(12);
     while (n) {
         uint32_t k = n > BLK ? BLK : n, j;
         int g, pad = 0;                          /* the pad path: off, handed over (1), here (0 .. as hand()) */
@@ -6221,6 +6273,7 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
             static const uint8_t SP[2][3] = {{P_PAD_DLY, P_ARP_DLY, P_LEAD_DLY}, {P_PAD_REV, P_ARP_REV, P_LEAD_REV}};
             int s, i;
             pad_k = k;
+            PROF_LAP(0);
             pad_follow();
             snd_on = 0;
             for (s = 0; s < 2; s++)
@@ -6228,25 +6281,36 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
                     snd_k[s][i] = pfs[SP[s][i]] * 0.01f - 1.0f;
                     snd_on |= (uint8_t)(snd_k[s][i] != 0.0f);
                 }
+            PROF_LAP(13);
+#if OM_PROF
+            if (dr_prof.flags & 1u)              /* (the second core idle: the pad silent, not rendered here) */
+                pad_voices = 0;
+            else
+#endif
             {
                 pad = pad_hand ? pad_hand() : 0;
                 pad_voices = pad >= 0;
                 pad = pad == 1 ? 2 : 1;          /* 2 elsewhere, 1 here */
             }
+            PROF_LAP(14);
         }
+        PROF_LAP(0);
         for (j = 0; j < k; j++)
             mixl[j] = mixr[j] = 0.0f;
         pf_run(k);
         lfo_run(k);                              /* runs while stopped too: the rate lights keep moving */
+        PROF_LAP(15);
         for (j = 0; j < k; j++) {
             xbuf[j] = 0.0f;
             sbuf[j] = 0;
         }
+        PROF_LAP(0);
         if (fade > 0.0f || fade_target > 0.0f) {
             DR_FAR(chord_run)(k);
             for (g = 0; g < DR_NGROUPS; g++)
                 DR_FAR(render_group)(g, k);
             sc_clk += k;
+            PROF_LAP(1);
         } else {                                 /* stopped: the pitches go straight where they're set, */
             pulse_a = par[P_PULSE] ? 1.0f : 0.0f;    /* and the switches are where they're set */
             pf_run(0);
@@ -6268,6 +6332,7 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
                 v->slide = v->lslide = 0.0f;
             }
         }
+        PROF_LAP(1);
         pulse_run(k);
         for (j = 0; j < k; j++) {                /* the PLAY fade and the pulse, then the effects */
             float a;
@@ -6290,6 +6355,7 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
                 mixr[j] += padq_r[j];
             }
         }
+        PROF_LAP(0);
         {                                        /* the arp and the lead, this block's, here */
             const int sq = padq_on && padq_snd && padq_k >= k, a = ar.play || ar.live, l = ld.gate || ld.amp > 0.0f;
             fx_snd = (uint8_t)sq;
@@ -6314,6 +6380,7 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
                 fx_snd |= (uint8_t)snd_on;
             }
         }
+        PROF_LAP(3);
 #else
         if (pad == 2 && pad_wait() != 0)
             pad = 0;                             /* dropped: silent this block */
@@ -6336,6 +6403,7 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
             ld.gate || ld.amp > 0.0f || pv.live || ar.live || (ar.on && ch_on)) {
 #endif
             float pk = 0.0f;
+            PROF_LAP(0);
             DR_FAR(fx_run)(mixl, mixr, k);
             clean_hold(mixl, mixr, k);
             for (j = 0; j < k; j++)
@@ -6346,12 +6414,14 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
             fx_rest();
             dr_tail = 0.0f;
         }
+        PROF_LAP(4);
 #if PAD_AHEAD
         if (pad == 2 && pad_wait() != 0)         /* this block's pad path, rendered beside the drones and the
                                                   * effects, for the next block */
             pad = 0;                             /* dropped: silent */
         else if (pad == 1)
             dr_pad_run();
+        PROF_LAP(5);
         padq_on = (uint8_t)(pad != 0);
         if (pad) {
             for (j = 0; j < k; j++) {
@@ -6469,4 +6539,23 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
     }
     dr_fade = fade;
     dr_duck_level = duck;
+#if OM_PROF
+    PROF_LAP(6);
+    dr_prof.cur[7] = pt_ - p0_;
+    if (dr_prof.tpu) {
+        uint32_t q_;
+        dr_prof.n++;
+        for (q_ = 0; q_ < DR_PROF_N; q_++) {
+            dr_prof.sum[q_] += q_ < DR_PROF_T ? dr_prof.cur[q_] * 10u / dr_prof.tpu : dr_prof.cur[q_];
+            if (dr_prof.cur[q_] > dr_prof.peak[q_])
+                dr_prof.peak[q_] = dr_prof.cur[q_];
+        }
+        if (dr_prof.cur[7] > dr_prof.top[7])     /* the first core's longest render, part by part */
+            for (q_ = 0; q_ < DR_PROF_N; q_++)
+                dr_prof.top[q_] = dr_prof.cur[q_];
+        if (dr_prof.cur[8] > dr_prof.top2[8])    /* the second core's longest job */
+            for (q_ = 0; q_ < DR_PROF_N; q_++)
+                dr_prof.top2[q_] = dr_prof.cur[q_];
+    }
+#endif
 }
