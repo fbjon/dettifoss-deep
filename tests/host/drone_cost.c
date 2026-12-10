@@ -130,7 +130,7 @@ static const char *const names[] = {
     "the same, the reverb Shimmer (v0.3)",
     "the same, under a chord, gliding to it",
     "the same, the live macros up (Motion breathing)",
-    "the same, a pad's change every 0.25 s (bridge voices full)",
+    "the same, a pad's change every 0.25 s (the drones gliding)",
     "the same, the lead held (two saws, two filters)",
     "the pad path alone: 48 voices, its filter, the chorus, the lead",
     "the same, the arp in sixteenths, its tails at their longest",
@@ -182,9 +182,8 @@ static void setup(int c)
         dr_set(P_MOTION, 100);
         dr_set(P_SPACE, 100);
         break;
-    case 11:                                                        /* Snap's pad part: the old notes release under the
-                                                                     * new for 0.6 s, a change each 0.25 s (pad_render):
-                                                                     * every bridge voice busy */
+    case 11:                                                        /* Snap's pad part: a change each 0.25 s, the drones
+                                                                     * gliding (pad_render) */
         drone(1, 2, 2);
         dr_set(P_REV_TYPE, 4);
         dr_chord(0, 4500, 700, 1);

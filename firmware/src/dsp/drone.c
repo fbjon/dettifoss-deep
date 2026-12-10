@@ -895,22 +895,17 @@ static float tick_d[DR_NGROUPS], tick_u[DR_NGROUPS];
 static float chord_t[DR_NGROUPS];
 static int chord_on[DR_NGROUPS];
 /* the chord layer: each drone's notes as sent (dr_chord: the main note, MIDI x 100; the partner's interval, cents;
- * the partner on), taken up together by dr_chord_go, as Snap says (snap_ms). Snap's pad part is a pad's change: the
- * new notes sound at once, coming in over ch_pat (ch_pa, 0 .. 1, where that attack is; ch_pa0 where the block began),
- * while the old notes go on in the bridge voices (xv), released over ch_brel (the bass's over 40 ms, so two basses
- * never muddy); ch_pr is where the upper ones' release is (1 .. 0), ch_k how far it cuts the effects' tails */
+ * the partner on), taken up together by dr_chord_go, as Snap says (snap_ms): the drones always glide there, never
+ * starting new notes (the pad's changes are the pad's). ch_pa: back in after a rest, over ch_pat (0 .. 1; ch_pa0
+ * where the block began); ch_pr: Snap's pad part cutting the effects' tails over ch_brel (1 .. 0), by ch_k */
 static int16_t chs_main[DR_NGROUPS], chs_iv[DR_NGROUPS];
-static uint8_t chs_pon[DR_NGROUPS], ch_on, ch_bp;   /* ch_bp: each drone's bridge voices still to take the old notes */
-static float ch_ms, ch_pa = 1.0f, ch_pa0 = 1.0f, ch_pat = 0.15f, ch_prev = 1.0f, ch_brel = 0.5f, ch_pr, ch_k;
-#define XV_N 8                                   /* the bridge voices: two changes' old notes at once (a third takes the
-                                                  * quietest) */
-typedef struct {
-    float ph, note, amp, e, de;                  /* phase; MIDI note; level as it was; release left (1 .. 0), a tick's */
-    uint8_t g, on;                               /* which drone's filter it sounds through */
-} xv_t;
-static xv_t xv[XV_N];
-static uint8_t xv_n[DR_NGROUPS];                 /* how many sound through each drone */
-static float xbr[CR];                            /* their sound, a tick of it (bridge_tick) */
+static uint8_t chs_pon[DR_NGROUPS], ch_on;
+static float ch_ms, ch_pa = 1.0f, ch_pa0 = 1.0f, ch_pat = 0.15f, ch_brel = 0.5f, ch_pr, ch_k;
+/* DIP (dr_chord_dip): the drones' level through a change's glide, down to 1 - ch_dip at its middle and back by its
+ * end, smoothly (a raised cosine); ch_dp how far through (0 .. 1), ch_dr a sample's step, ch_dg the level now
+ * (ch_dg0 where the block began). A bass that carries on doesn't dip */
+static float ch_dip, ch_dp = 1.0f, ch_dr, ch_dg = 1.0f, ch_dg0 = 1.0f;
+void dr_chord_dip(int pct) { ch_dip = (float)(pct < 0 ? 0 : pct > 100 ? 100 : pct) * 0.01f; }
 static const uint8_t CHORD_V[5][4] = {{1, 1, 2, 1}, {1, 1, 2, 2}, {0, 1, 1, 2}, {2, 1, 1, 2}, {3, 1, 1, 2}};
 static int chord_vi;
 /* A scale's note on the Tuning (Evan, 2026-10-30): its interval over drone I, semitones; cur as on 12-tone, j its pure
@@ -1069,10 +1064,10 @@ static void macro_reset(void);                   /* the macros' moves at rest (b
  * step), the next notes (sent before it) taken up once they're quiet, so the change lands near them (cr.rp: not yet) */
 static struct {
     float g, g0, gr, q0, q;                      /* q: the attack times the rest's */
-    float b0, b, bp;                             /* the bass's level, the block's start and end; before a change */
+    float b0, b;                                 /* the bass's level, the block's start and end */
     uint8_t rest, rp;
     uint8_t bk, bkr;                             /* the bass carries on: through a pad's change (the same note), a rest */
-} cr = {1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0, 0, 0};
+} cr = {1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0, 0, 0};
 #define CH_REST_TAKE 0.3f                        /* how quiet before the notes move to the next chord */
 #define CH_REST_GLIDE 300.0f                     /* ... and over how long, ms */
 /* THE LEAD (to play over the progression): one note at a time, two or three oscillators, each through its own gentle
@@ -1294,12 +1289,8 @@ void dr_init(void)
     }
     fade = fade_target = 0.0f;
     dr_fade = 0.0f;
-    for (i = 0; i < XV_N; i++)                   /* no chord change sounding */
-        xv[i].on = 0;
-    for (g = 0; g < DR_NGROUPS; g++)
-        xv_n[g] = 0;
-    ch_bp = 0;
-    ch_pa = ch_pa0 = 1.0f;
+    ch_pa = ch_pa0 = 1.0f;                       /* no chord change sounding */
+    ch_dp = ch_dg = ch_dg0 = 1.0f;
     ch_pr = 0.0f;
     cr.g = cr.g0 = cr.q = cr.q0 = cr.b = cr.b0 = 1.0f;
     cr.bk = cr.bkr = 0;
@@ -1864,7 +1855,8 @@ static float snap_part(int s, int lo, int hi) { return (float)(s - lo) * (1.0f /
 static float snap_ms(int s)
 {
     return s < DR_SNAP_LEGATO ? 4000.0f * fm_exp2f(-2.7369656f * snap_part(s, 0, DR_SNAP_LEGATO - 1))   /* 4 s .. 600 ms */
-         : s < DR_SNAP_PAD ? 250.0f - 190.0f * snap_part(s, DR_SNAP_LEGATO, DR_SNAP_PAD - 1) : 0.0f;
+         : s < DR_SNAP_PAD ? 250.0f - 190.0f * snap_part(s, DR_SNAP_LEGATO, DR_SNAP_PAD - 1)
+                           : 50.0f * fm_exp2f(-1.3219281f * snap_part(s, DR_SNAP_PAD, 100));   /* 50 .. 20 ms */
 }
 static float snap_att(int s) { return s < DR_SNAP_PAD ? 0.25f : 0.25f - 0.19f * snap_part(s, DR_SNAP_PAD, 100); }
 static float snap_brel(int s) { return s < DR_SNAP_PAD ? 0.6f : 0.6f - 0.3f * snap_part(s, DR_SNAP_PAD, 100); }
@@ -2204,8 +2196,7 @@ static void chord_go(int on, int snap)            /* on: 0 let go, 1 the chord s
     }
     const int moved = cr.rest && !cr.rp;         /* after a rest, its notes already where they're going */
     pad_chord(on, snap);
-    /* the same bass as before: it carries on through a pad's change, not released and in again */
-    cr.bp = cr.b;
+    /* the same bass as before: it carries on through a change, never dipping */
     cr.bk = (uint8_t)(on && ch_on && grp[0].con && fm_fabsf(grp[0].cp - (float)chs_main[0] * 0.01f) < 0.001f);
     cr.bkr = 0;
     ch_on = (uint8_t)on;
@@ -2220,19 +2211,21 @@ static void chord_go(int on, int snap)            /* on: 0 let go, 1 the chord s
             chord_swap();
             return;
         }
-        if (snap >= DR_SNAP_PAD) {               /* not quiet yet: a pad's change from where the release got to */
+        if (snap >= DR_SNAP_PAD) {               /* not quiet yet: a pad's change, back up from where the release
+                                                  * got to over the attack */
             ch_pa *= cr.g;
+            ch_pat = snap_att(snap);
             cr.g = 1.0f;
         }
     }
     chord_swap();
-    if (snap >= DR_SNAP_PAD && fade > 0.0f) {    /* a pad's: the old notes into the bridge voices, the new ones in */
-        ch_prev = ch_pa0 + (ch_pa - ch_pa0);     /* (where the last attack had got to: the old notes' level) */
-        ch_bp = (1u << DR_NGROUPS) - 1u;
-        ch_pa = ch_pa0 = 0.0f;
-        ch_pat = snap_att(snap);
-        ch_brel = snap_brel(snap);
+    if (on && fade > 0.0f && ch_dip > 0.0f && ch_ms > 0.0f) {   /* chord to chord: the glide under Dip */
+        ch_dp = 0.0f;
+        ch_dr = 1000.0f / (ch_ms * DR_SR);
+    }
+    if (snap >= DR_SNAP_PAD && fade > 0.0f) {    /* a pad's: the effects' tails cut while it changes */
         ch_pr = 1.0f;
+        ch_brel = snap_brel(snap);
         ch_k = snap_cut(snap);
     } else if (fade <= 0.0f) {                   /* nothing heard: at once */
         ch_pa = ch_pa0 = 1.0f;
@@ -2257,38 +2250,20 @@ static void chord_run(uint32_t n)                /* the attack, the release and 
         rest_run(n);
     if (ch_pa < 1.0f)
         ch_pa = fm_minf(ch_pa + (float)n * (1.0f / (ch_pat * DR_SR)), 1.0f);
+    ch_dg0 = ch_dg;
+    if (ch_dp < 1.0f) {                          /* Dip, through the glide */
+        ch_dp = fm_minf(ch_dp + (float)n * ch_dr, 1.0f);
+        ch_dg = 1.0f - ch_dip * (0.5f - 0.5f * fm_cosf(6.2831853f * ch_dp));
+    }
     if (ch_pr > 0.0f)
         ch_pr = fm_maxf(ch_pr - (float)n * (1.0f / (ch_brel * DR_SR)), 0.0f);
-    cr.q0 = ch_pa0 * cr.g0;
-    cr.q = ch_pa * cr.g;
-    /* the bass: in over 40 ms as the old one goes, unless it carries on */
-    cr.b0 = (cr.bk ? 1.0f : fm_minf(ch_pa0 * ch_pat * 25.0f, 1.0f)) * (cr.bkr ? 1.0f : cr.g0);
-    cr.b = (cr.bk ? 1.0f : fm_minf(ch_pa * ch_pat * 25.0f, 1.0f)) * (cr.bkr ? 1.0f : cr.g);
+    cr.q0 = ch_pa0 * cr.g0 * ch_dg0;
+    cr.q = ch_pa * cr.g * ch_dg;
+    /* the bass: in over 40 ms after a rest, unless it carries on */
+    cr.b0 = (cr.bk ? 1.0f : fm_minf(ch_pa0 * ch_pat * 25.0f, 1.0f) * ch_dg0) * (cr.bkr ? 1.0f : cr.g0);
+    cr.b = (cr.bk ? 1.0f : fm_minf(ch_pa * ch_pat * 25.0f, 1.0f) * ch_dg) * (cr.bkr ? 1.0f : cr.g);
 }
 DR_FAR_FN(void, chord_run, (uint32_t))          /* (in the flash: a block's, and the RAM is full) */
-/* a bridge voice for an old note of drone g, at level amp (released over rel seconds): a free one, or the quietest */
-static void xv_take(int g, float note, float amp, float rel)
-{
-    int i, q = 0;
-    for (i = 0; i < XV_N; i++) {
-        if (!xv[i].on) {
-            q = i;
-            break;
-        }
-        if (xv[i].amp * xv[i].e < xv[q].amp * xv[q].e)
-            q = i;
-    }
-    if (xv[q].on)
-        xv_n[xv[q].g]--;
-    xv[q].on = amp > 0.0f;
-    xv_n[g] += xv[q].on;
-    xv[q].g = (uint8_t)g;
-    xv[q].note = note;
-    xv[q].amp = amp;
-    xv[q].e = 1.0f;
-    xv[q].de = (float)CR / (rel * DR_SR);
-}
-
 static void drain(void)
 {
     while (q_r != q_w) {
@@ -2980,51 +2955,6 @@ static inline float route_at(const grp_t *v, int i, uint32_t t)
     return v->rw[i] >= 1.0f ? b : lfo_at(v->rp[i], t) + (b - lfo_at(v->rp[i], t)) * v->rw[i];
 }
 
-/* the bridge voices sounding through drone g, a tick (m samples) into xbr: its wave, the pitch's shift (Tune, the
- * LFO, a macro's) as the drone's own; each releasing (its level squared, so the end is soft) */
-static void bridge_take(int g, float omix, float ival, float detune)   /* a pad's change: drone g's old notes */
-{
-    grp_t *const v = &grp[g];
-    const float ob = (0.9f - 0.28f * v->pe) * omix, og0 = ob * ch_prev, iv0 = (v->cia ? v->civ : ival) + detune;
-    ch_bp &= (uint8_t)~(1u << g);
-    if (v->gf > 0.0f) {
-        if (g || !cr.bk)                         /* (a bass that carries on needs none) */
-            xv_take(g, v->ps2, g ? og0 : ob * cr.bp, g ? ch_brel : 0.04f);
-        if (v->pe > 0.0f)
-            xv_take(g, v->ps2 + iv0, og0 * v->pe * v->ig, ch_brel);
-    }
-}
-DR_FAR_FN(void, bridge_take, (int, float, float, float))
-static void bridge_tick(int g, int wi, float wf, float pw, float shift, uint32_t m)
-{
-    uint32_t j;
-    int i;
-    for (j = 0; j < m; j++)
-        xbr[j] = 0.0f;
-    for (i = 0; i < XV_N; i++) {
-        xv_t *b = &xv[i];
-        float inc, a, da, ph;
-        if (!b->on || b->g != g)
-            continue;
-        inc = note_inc(b->note + shift);
-        a = b->amp * b->e * b->e;
-        b->e = fm_maxf(b->e - b->de, 0.0f);
-        da = (b->amp * b->e * b->e - a) * (1.0f / (float)CR);
-        ph = b->ph;
-        for (j = 0; j < m; j++) {
-            xbr[j] += a * xosc(wi, wf, ph, inc, pw);
-            ph = advance(ph, inc);
-            a += da;
-        }
-        b->ph = ph;
-        if (b->e <= 0.0f) {
-            b->on = 0;
-            xv_n[g]--;
-        }
-    }
-}
-DR_FAR_FN(void, bridge_tick, (int, int, float, float, float, uint32_t))
-
 static DR_RAM_CODE void render_group(int g, uint32_t n)
 {
     grp_t *v = &grp[g];
@@ -3149,8 +3079,6 @@ static DR_RAM_CODE void render_group(int g, uint32_t n)
         /* time constant gs/4 reaches 98 % in gs */
         glide_k = gs > 0.0f ? 1.0f - fm_expf(-(float)CR / (gs * 0.25f * DR_SR)) : 1.0f;
     }
-    if (ch_bp >> g & 1u)                         /* a pad's change: the old notes go on in bridge voices, releasing */
-        DR_FAR(bridge_take)(g, omix, ival, detune);
     if (v->gf <= 0.0f && v->gtarget <= 0.0f) {
         int q;
         v->peak = 0.0f;
@@ -3167,7 +3095,6 @@ static DR_RAM_CODE void render_group(int g, uint32_t n)
     }
     const float inv_n = 1.0f / (float)(n ? n : 1u);
     for (j0 = 0; j0 < n; j0 += CR) {
-        int xb = 0;                              /* bridge voices sounding through this drone this tick (xbr) */
         float cu, mg;                            /* a pad change's attack: the upper notes', the bass's */
         float inc, pinc, sinc, lk, ilk, mlk, plk, slk, gc, a1, a2, a3, gstep, gend, lend, lstep, lv = v->lv, ph = v->ph, pph = v->pph,
               sph = v->sph, om, fmod, fl, pmod, xw, wf, og, sg, xd, xpd, xh = v->xh, xc = v->xc, wl, wb, wh, sy, r, fbn, fsn;
@@ -3288,10 +3215,6 @@ static DR_RAM_CODE void render_group(int g, uint32_t n)
                         chr * (CHR_JIT * v->jit + mm));
         cu = cr.q0 + (cr.q - cr.q0) * ((float)j0 * inv_n);   /* the attack, and a rest's release (cr.q) */
         mg = g ? cu : cr.b0 + (cr.b - cr.b0) * ((float)j0 * inv_n);   /* the bass's (chord_run) */
-        if (xv_n[g]) {                           /* (in the flash: the RAM has no room, and it's rarely on) */
-            DR_FAR(bridge_tick)(g, wi, wf, pw, tune + pmod + mac_p[g], je - j0);
-            xb = 1;
-        }
         const int tick = tick_d[g] > 0.0f || tick_u[g] > 0.0f;
         float sd = v->sdiv;
         if (tick) {                              /* TICK (v0.3), log2: from the sub as heard down to -7, then up by 4 */
@@ -3411,8 +3334,6 @@ static DR_RAM_CODE void render_group(int g, uint32_t n)
                 x = (x * mlk * mg + v->pe * v->ig * plk * cu * xosc(wi, wf, pph, cp, pw)) * og;
             else
                 x *= og * mlk * mg;
-            if (xb)                             /* the bridge voices: a change's old notes, releasing */
-                x += xbr[j - j0];
             if (sg > 0.0f)
                 x += sg * slk * sub_wave(sw, sph, cs);
             if (nmix > 0.0f) {                  /* NOISE, coloured, beside the oscillators */

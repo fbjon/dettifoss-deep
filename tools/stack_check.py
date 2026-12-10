@@ -18,7 +18,7 @@ import re
 import sys
 
 # the callers that call through a pointer, and what each can reach
-FAR = ["chord_run", "bridge_take", "bridge_tick", "dr_partner_semi", "dly_ms_now", "rv_block", "rv_clear", "rv_coefs",
+FAR = ["chord_run", "dr_partner_semi", "dly_ms_now", "rv_block", "rv_clear", "rv_coefs",
        "c2_pad_hand", "c2_pad_wait"]            # drone.c's DR_FAR functions and the pad path's hooks
 CALLS_BY_POINTER = {
     "st_read": ["fl_read_ram"], "st_erase": ["fl_erase4k_ram"], "ota_erase": ["fl_erase4k_ram"],

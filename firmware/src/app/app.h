@@ -90,6 +90,8 @@ typedef struct {                         /* THE PLAYER'S SETTINGS on the Live pa
     int8_t ex[2];                        /* ALGORITHM, the expression: the background's, the lead's, -100..100 (0 the
                                          * sound as set, as a project from before it loads) */
     uint8_t etg;                         /* ... what it's aimed at: 0 the background, 1 the lead, 2 both */
+    uint8_t dip;                         /* Dip (SEL + Snap): the drones' level at the middle of a change's glide,
+                                         * 100 - dip % (0 in a project from before it: no dip) */
 } player_t;
 
 #define PG_MAX 240                       /* the steps of every section together, at most */
