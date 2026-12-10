@@ -16,7 +16,11 @@
  *   ARP            a tap: the arp on / off (lit while on): the chord's tones in the octave over the bass, one at
  *                  a time, while a chord sounds. Held, the knobs: Tempo (a MIDI clock wins), Division, Pattern,
  *                  Length (the ARP page's, from any page)
- *   ALGORITHM      Motion speed: the LFO rate (Motion, KNOB 3, is how much)
+ *   ALGORITHM      the expression, like a mod wheel or a swell pedal: the most important quality of the part it
+ *                  is aimed at (Bowed pp .. fff, Strings' swell, the other pads' level and filter, the drones'
+ *                  intensity, the lead's vibrato and filter, the arp's accent); 0 the sound as set. SEL + ALGORITHM:
+ *                  what it's aimed at, the background (drones and pad), the lead (and arp) or both. MIDI CC 1 and 11
+ *                  play it too. The LFO's rate is on the LFO pages (Rate)
  *   CHORDS' KNOB 1 Snap: how a change lands: a wash (a slow glide) .. legato (a short one) .. a pad's attack
  *
  * A chord is a bass and three tones over it: the third (or the sus), the fifth, the extension (or the root). Where they
@@ -113,6 +117,8 @@ static struct {
     uint8_t cr;                                /* ... its root, a pitch class */
     uint32_t save_t;                           /* when SAVE went down (a tap stores a step, a hold saves the project) */
     uint8_t save_sel;                          /* ... SEL held with it */
+    int8_t ex[2];                              /* ALGORITHM, the expression: the background's, the lead's (-100..100) */
+    uint8_t etg;                               /* ... what it's aimed at (LV_EX_*) */
 } lv = {-1, 0, 0, -1, 0, 0, 0, 50, {0, 0, 0, 0}, 0, 0, -1, -1, 0, -1, 0, 0, 60, 12, 0, 0, 0, 0, 0, "", {0}, 0, 0, 0,
         0, 0, 0, 90, 1, 0, 40, 0, 0, 0, 7, 100, 100, {0, 0, 0, 0}, 0, 0, 0, -1, 0, 0, 0, 0, 0};
 
@@ -1420,6 +1426,52 @@ static int song_ok(void)                       /* the song as loaded holds toget
             return 0;
     return n == song.n;
 }
+/* ALGORITHM, THE EXPRESSION (Frej, 2026-12-01): the player's, saved with these settings, not with the sound */
+enum { LV_EX_BG, LV_EX_LEAD, LV_EX_BOTH, LV_EX_N };
+static const char *const LV_EX_NAME[LV_EX_N] = {"BACKGROUND", "LEAD", "BOTH"};
+static int lv_ex_on(int part) { return lv.etg == LV_EX_BOTH || lv.etg == part; }
+static void live_expr_show(int aim)            /* the top bar: EXPRESSION, and the value or what it's aimed at */
+{
+    char t[16], *q = t;
+    const int v = lv.ex[lv.etg == LV_EX_LEAD];
+    if (!aim) {
+        *q++ = v > 0 ? '+' : v < 0 ? '-' : ' ';
+        itoa_u((uint32_t)(v < 0 ? -v : v), q);
+        q = lv_end(q);
+        *q++ = ' ';
+    }
+    scopy(q, LV_EX_NAME[lv.etg]);
+    scopy(ui.glab[0], "EXPRESSION");
+    scopy(ui.glab[1], t);
+    ui.glab_until = plat_ms() + 1500u;
+    ui.act_t = plat_ms();
+}
+static void live_expr_set(int v, int by)       /* each part aimed at to v, or moved by v (by), -100..100 */
+{
+    int i;
+    for (i = 0; i < 2; i++)
+        if (lv_ex_on(i)) {
+            const int x = by ? lv.ex[i] + v : v;
+            lv.ex[i] = (int8_t)(x < -100 ? -100 : x > 100 ? 100 : x);
+            dr_expr(i, lv.ex[i]);
+        }
+}
+static void live_expr_turn(int32_t e)          /* ALGORITHM turned; with SEL held, what it's aimed at, round */
+{
+    if (ui.btn >> B_SEL & 1u) {
+        ui.btn_used |= 1u << B_SEL;
+        lv.etg = (uint8_t)(((int)lv.etg + LV_EX_N + (e > 0 ? 1 : -1)) % LV_EX_N);
+        live_expr_show(1);
+        return;
+    }
+    live_expr_set(accel(EN_ALGO, e, 200), 1);
+    live_expr_show(0);
+}
+static void live_expr_cc(int v)                /* MIDI CC 1 or 11, 0..127: 64 the sound as set */
+{
+    live_expr_set(v >= 64 ? (v - 64) * 100 / 63 : (v - 64) * 100 / 64, 0);
+    live_expr_show(0);
+}
 /* THE PLAYER'S SETTINGS (the project's pl): taken up at the start, kept as they change (each frame: whatever moved
  * them), saved with the project */
 static void live_restore(void)
@@ -1459,6 +1511,12 @@ static void live_restore(void)
         lv.mix[k] = (int8_t)(d < -LV_MIX_OFF ? -LV_MIX_OFF : d > 6 ? 6 : d);
         dr_mix(k, lv.mix[k]);
     }
+    for (k = 0; k < 2; k++) {
+        const int x = proj.pl.ex[k];
+        lv.ex[k] = (int8_t)(x < -100 ? -100 : x > 100 ? 100 : x);
+        dr_expr(k, lv.ex[k]);
+    }
+    lv.etg = proj.pl.etg < LV_EX_N ? proj.pl.etg : (uint8_t)LV_EX_BG;
 }
 static void live_keep(void)
 {
@@ -1466,7 +1524,7 @@ static void live_keep(void)
         proj.pl.spread == lv.spread && proj.pl.oct == lv.oct && proj.pl.loct == lv.loct && proj.pl.abpm == lv.abpm &&
         proj.pl.adiv == lv.adiv && proj.pl.apat == lv.apat && proj.pl.alen == lv.alen && proj.pl.lsnd == lv.lsnd &&
         proj.pl.lglide == lv.lglide && proj.pl.lvib == lv.lvib && proj.pl.lpress == lv.lpr &&
-        !memcmp(proj.pl.mix, lv.mix, sizeof lv.mix))
+        !memcmp(proj.pl.mix, lv.mix, sizeof lv.mix) && !memcmp(proj.pl.ex, lv.ex, sizeof lv.ex) && proj.pl.etg == lv.etg)
         return;
     proj.pl.snap = lv.snap;
     proj.pl.mode = lv.mode;
@@ -1484,6 +1542,8 @@ static void live_keep(void)
     proj.pl.lvib = lv.lvib;
     proj.pl.lpress = lv.lpr;
     memcpy(proj.pl.mix, lv.mix, sizeof lv.mix);
+    memcpy(proj.pl.ex, lv.ex, sizeof lv.ex);
+    proj.pl.etg = lv.etg;
     mark_dirty();
 }
 
