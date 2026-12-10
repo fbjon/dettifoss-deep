@@ -1,0 +1,40 @@
+# the build's screen: GLO held a second by itself shows the version and the build; PLAY on it (a build to test)
+# saves and restarts, as at power-on. A knob turned while GLO is held keeps the plain peek of the Setup page.
+page 15
+notips
+press GLO
+wait 500
+expect build_screen 0
+wait 700
+expect build_screen 1
+shot build.png
+release GLO
+wait 100
+expect build_screen 0
+expect view 15
+# a knob turned during the hold: no build screen
+press GLO
+wait 300
+spin K1 5
+wait 1200
+expect build_screen 0
+release GLO
+wait 300
+# a change, not yet saved, then the restart: saved first, and still there after
+spin K1 30
+wait 200
+expect dirty 1
+press GLO
+wait 1200
+expect build_screen 1
+press PLAY
+wait 50
+shot restarting.png
+release PLAY
+release GLO
+wait 1000
+expect build_screen 0
+expect dirty 0
+expect playing 0
+expect view 15
+shot after.png

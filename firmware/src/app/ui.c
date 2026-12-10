@@ -17,8 +17,8 @@
  *   .. pink) · EDIT Osc (X-Wave, PW), Sub · Drive (Osc/Sub, Drive) · LFO LFO sends (each drone's two sends), Mods
  *   (Speed mod, Source, Delay mod, Cross-mod) · SEQ Partner, Pitch moves · FX Space (Repeats, Mix, Length, Mix),
  *   Details (Drive, Time, Damp, Type) · GLO Setup 1 (Fade, Morph, Scene time),
- *   Setup 2 (Tuning, Tune, Stereo, Pressure) (global); GLO held a second by itself: the build. The top bar shows a dot for each of a
- *   button's pages.
+ *   Setup 2 (Tuning, Tune, Stereo, Pressure) (global); GLO held a second by itself: the build (PLAY there, on a
+ *   build to test: a restart). The top bar shows a dot for each of a button's pages.
  *   OCT- / OCT+    the LFO's Wave I / Wave II (LFO I and II on screen): a tap is the next shape, round and
  *                  round; SEL + OCT the one before; lit while its wave is up
  * White keys: 16 scenes. Tap: recall (every value morphs there over the Scene time; a knob turned stops
@@ -228,6 +228,7 @@ static struct {
     uint8_t gn, gi, glane[32];         /* ... the pages SELECT walks (GPAGE indices), and the one shown */
     int8_t gfrom_job;                  /* ... a job button held: where it was (a peek goes back there) */
     uint8_t gfrom_i, gfrom_view;
+    uint8_t ver_drawn, ver_restart;    /* the build's screen (GLO held) drawn; PLAY on it: restarting */
 } ui;
 static void live_keys(uint32_t keys, uint32_t ch);   /* the Live page (live.c) */
 static void live_preset(int32_t e);
@@ -2184,7 +2185,15 @@ static void input(void)
         uint32_t m = 1u << i;
         if (!(ch & m))
             continue;
-        if (i == B_HOME && ((btn & m) ? !(btn >> B_SEL & 1u) : ui.hold_btn != B_HOME)) {
+        if (i == B_PLAY && (btn & m) && ui.ver_drawn && !OM_TAGGED) {   /* PLAY on the build's screen (GLO held, a
+                                                        * build to test): saved, then a restart */
+            ui.btn_used |= m | 1u << B_GLO;
+            if (ui.dirty && !plat_store_held())
+                project_save();
+            ui.ver_restart = 1;
+            ui.ver_drawn = 0;                          /* (drawn again, saying so) */
+            plat_restart();
+        } else if (i == B_HOME && ((btn & m) ? !(btn >> B_SEL & 1u) : ui.hold_btn != B_HOME)) {
             if (btn & m)                               /* HOME: the Live page, and on it the chords or the progression */
                 ui.btn_used &= ~m;                     /* (on the let-go, unless HOME + PLAY used it) */
             else if (!(ui.btn_used & m))
@@ -3724,11 +3733,10 @@ static void draw_remote(void)
  * version and the build's own name (app.h's OM_BUILD: git describe, and a one-off build's tag), till it's let go;
  * then the page it peeked, back where it was, as any hold of GLO */
 #define VER_HOLD_MS 1000u
-static uint8_t ver_drawn;
 static int ver_wanted(void)
 {
-    return ui.hold_btn == B_GLO && ui.btn == 1u << B_GLO && !ui.keys && !ui.hold_turned &&
-           plat_ms() - ui.hold_t >= VER_HOLD_MS;
+    return ui.ver_restart || (ui.hold_btn == B_GLO && ui.btn == 1u << B_GLO && !ui.keys && !ui.hold_turned &&
+                              plat_ms() - ui.hold_t >= VER_HOLD_MS);
 }
 static int32_t ver_lines(const felucca_font_t *f, int32_t y, const char *s, uint16_t c)   /* s across lines at
                                                         * spaces (a word too wide: where it reaches); the last y */
@@ -3760,9 +3768,9 @@ static __attribute__((noinline)) void draw_version(void)   /* (its buffers off t
 {
     char v[24], *q = scopy(v, "version ");
     const char *p = OM_VERSION;
-    if (ver_drawn)
+    if (ui.ver_drawn)
         return;
-    ver_drawn = 1;
+    ui.ver_drawn = 1;
     for (; *p && q < v + sizeof v - 1; p++)
         *q++ = (char)(*p >= 'A' && *p <= 'Z' ? *p + 32 : *p);
     *q = 0;
@@ -3775,6 +3783,11 @@ static __attribute__((noinline)) void draw_version(void)   /* (its buffers off t
     cv_begin(240, 120, LK_BG);
     text_c(120, 12, &LK_F_SMALL, "build", LK_LABEL);
     ver_lines(&LK_F_SOUND, 36, OM_BUILD, LK_WHITE);
+    if (ui.ver_restart)
+        text_c(120, 100, &LK_F_SMALL, "restarting", LK_WHITE);
+    else if (!OM_TAGGED)                               /* a build to test: a restart, as at power-on (to bring back
+                                                        * what only shows after one) */
+        text_c(120, 100, &LK_F_SMALL, "PLAY restarts", LK_LABEL);
     cv_blit(0, 120);
     sp_msg("DETTIFOSS DEEP", v);
 }
@@ -3814,8 +3827,8 @@ void ui_frame(void)
         ui.frame++;
         return;
     }
-    if (ver_drawn) {                                                  /* the build shown: every band drawn afresh */
-        ver_drawn = 0;
+    if (ui.ver_drawn) {                                               /* the build shown: every band drawn afresh */
+        ui.ver_drawn = 0;
         ui.sig[0] = ui.sig[1] = ui.sig[2] = 0;
         lcd_fill(0, 0, 240, 240, LK_BG);
     }

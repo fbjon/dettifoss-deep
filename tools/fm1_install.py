@@ -13,6 +13,8 @@ the FM-1 restarts and the installed identity is checked.
   fm1_install.py --info [--port NAME]
   fm1_install.py --backup [FILE]       save the sound, the scenes and the settings to a file
   fm1_install.py --restore FILE        ... and put them back (the FM-1 restarts)
+  fm1_install.py --reset               erase the sound, the scenes and the song (a backup first), and restart
+  fm1_install.py --restart             restart the FM-1, as at power-on
 
 Before an install over Dettifoss Deep or Niagara Drift, a backup is saved first, in ~/dettifoss-deep-backups/
 (--no-backup: not). Restore it after coming back from another firmware. The file format is Niagara Drift's, so
@@ -278,6 +280,13 @@ def nd_build(link):
         if 0 in r[1:]:
             break
     return name.split(b"\0")[0].decode("ascii", "replace")
+
+
+def nd_reset(link):
+    """the factory reset (Dettifoss Deep, main_fm1.c 0x7D): 0 erased (it restarts), 1 refused, 2 flash error, None no
+    answer (a firmware without it)"""
+    r = nd_transact(link, 0x7D, b"ERASE", lambda r: len(r) == 1)
+    return None if r is None else r[0]
 
 
 def nd_backup(link):
@@ -624,6 +633,41 @@ def run(a, backend, out, ask):
         if build:
             print(f"build: {build}", file=out)
         return 0
+    if a.reset or a.restart:
+        dev = up.find()
+        if not dev:
+            raise not_found(up)
+        if dev.id.loader:
+            raise InstallError("usage", "the FM-1 is in update mode: finish the install first")
+        try:
+            if a.restart:
+                if not dev.link.send(nd_msg(0x73)):
+                    raise InstallError("lost", "FM-1 disconnected")
+                print("restarting: the FM-1 starts again with what it has saved", file=out)
+                return 0
+            if not a.yes and not ask(f"Erase the sound, the scenes and the song on the FM-1 ({dev.id.text})? It "
+                                     "starts again as a new one (the calibration stays). [y/N] "):
+                print("cancelled", file=out)
+                return 1
+            if not a.no_backup:
+                objs = nd_backup(dev.link)
+                if objs is None:
+                    raise InstallError("model", "this firmware can't reset over USB (Dettifoss Deep can, from "
+                                                "the build that has --reset)")
+                path = default_backup_path()
+                backup_file(objs, dev.id, path)
+                print(f"backup: {path}", file=out)
+            r = nd_reset(dev.link)
+            if r is None:
+                raise InstallError("model", "this firmware can't reset over USB (Dettifoss Deep can, from the "
+                                            "build that has --reset)")
+            if r:
+                raise InstallError("stopped", "not erased: a restore is under way" if r == 1 else
+                                   "flash error while erasing: run --reset again (restore the backup after)")
+            print("erased: the FM-1 restarts as a new one", file=out)
+            return 0
+        finally:
+            dev.link.close()
     if a.backup is not None or a.restore:
         dev = up.find()
         if not dev:
@@ -696,10 +740,13 @@ def main(argv=None, backend=None, out=sys.stdout, ask=ask_tty):
     ap.add_argument("--backup", nargs="?", const="", metavar="FILE",
                     help="save the sound, scenes and settings to FILE (default ~/dettifoss-deep-backups/)")
     ap.add_argument("--restore", metavar="FILE", help="put a backup back onto the FM-1 (it restarts)")
-    ap.add_argument("--no-backup", action="store_true", help="install without saving a backup first")
+    ap.add_argument("--reset", action="store_true",
+                    help="erase the sound, the scenes and the song (a backup first), and restart")
+    ap.add_argument("--restart", action="store_true", help="restart the FM-1, as at power-on")
+    ap.add_argument("--no-backup", action="store_true", help="install or reset without saving a backup first")
     a = ap.parse_args(argv)
-    if sum([bool(a.info), bool(a.package), a.backup is not None, bool(a.restore)]) != 1:
-        ap.error("give a PACKAGE.fwsc, --info, --backup or --restore")
+    if sum([bool(a.info), bool(a.package), a.backup is not None, bool(a.restore), a.reset, a.restart]) != 1:
+        ap.error("give a PACKAGE.fwsc, --info, --backup, --restore, --reset or --restart")
     try:
         if backend is None:
             try:
