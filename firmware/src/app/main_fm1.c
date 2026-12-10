@@ -618,6 +618,63 @@ static uint32_t stk_used(const uint32_t *lo, const uint32_t *top)
     return (uint32_t)(top - p) * 4u;
 }
 
+/* THE BOWED TABLE (drone.h's dr_bowed_*), read and set by name; floats as 4 bytes, low first:
+ *   0x6B [0 key]                  -> [0 key keys len_lo len_hi name...] (the table's keys, each one value or more)
+ *   0x6B [1 key k] / [2 key k]    -> [1|2 key k c values...] up to 6 values from k: as now / as the firmware has them
+ *   0x6B [3 key k c values...]    -> [3 key k 0 ok / 1 no such kept_lo kept_hi] set, saved with the song
+ *   0x6B [4]                      -> [4 0 kept_lo kept_hi] all as the firmware has them */
+static void bowed_cmd(const uint8_t *b, uint32_t n)
+{
+    uint8_t r[32];
+    uint32_t i, c = 0u, j;
+    const int key = n >= 2u ? b[1] : -1, k = n >= 3u ? b[2] : 0;
+    r[0] = b[0];
+    r[1] = (uint8_t)key;
+    r[2] = (uint8_t)k;
+    if (b[0] == 0u && n >= 2u) {
+        const char *nm = dr_bowed_name(key);
+        const int len = dr_bowed_len(key);
+        r[2] = (uint8_t)dr_bowed_nkeys();
+        r[3] = (uint8_t)len;
+        r[4] = (uint8_t)(len >> 8);
+        for (i = 0; i < 27u; i++)
+            r[5 + i] = nm && i < 26u ? (uint8_t)nm[i] : 0u;
+        for (i = 5; i < 32u && r[i]; i++)
+            ;
+        ota_send_msg(0x6B, r, i < 32u ? i + 1u : 32u);
+    } else if ((b[0] == 1u || b[0] == 2u) && n >= 3u) {
+        for (c = 0u; c < 6u && k + (int)c < dr_bowed_len(key); c++) {
+            union { float f; uint32_t u; } x;
+            x.f = b[0] == 1u ? dr_bowed_get(key, k + (int)c) : dr_bowed_def(key, k + (int)c);
+            for (j = 0; j < 4u; j++)
+                r[4u + 4u * c + j] = (uint8_t)(x.u >> (8u * j));
+        }
+        r[3] = (uint8_t)c;
+        ota_send_msg(0x6B, r, 4u + 4u * c);
+    } else if (b[0] == 3u && n >= 4u && n >= 4u + 4u * b[3]) {
+        int bad = 0, kept;
+        for (c = 0u; c < b[3]; c++) {
+            union { float f; uint32_t u; } x;
+            x.u = 0u;
+            for (j = 0; j < 4u; j++)
+                x.u |= (uint32_t)b[4u + 4u * c + j] << (8u * j);
+            bad |= x.f != x.f || bowed_edit(key, k + (int)c, x.f);   /* (not a number: refused) */
+        }
+        ui_mark_dirty();
+        kept = bowed_kept();
+        r[3] = (uint8_t)(bad != 0);
+        r[4] = (uint8_t)kept;
+        r[5] = (uint8_t)(kept >> 8);
+        ota_send_msg(0x6B, r, 6u);
+    } else if (b[0] == 4u) {
+        bowed_reset();
+        ui_mark_dirty();
+        r[1] = 0u;
+        r[2] = r[3] = 0u;
+        ota_send_msg(0x6B, r, 4u);
+    }
+}
+
 static void dbg_service(void)
 {
     uint32_t d = ota_take();
@@ -637,6 +694,8 @@ static void dbg_service(void)
             b[i] = k < sizeof name ? (uint8_t)name[k] : 0u;
         }
         ota_send_msg(0x76, b, sizeof b);
+    } else if (d >= 8u && ota_dec[2] == 0x6B) {     /* the Bowed table (web/bowed-table.html) */
+        bowed_cmd(ota_dec + 6, d - 7u);
     } else if (d == 7u && ota_dec[2] == 0x7C) {     /* the MIDI clock in (v0.3, step 3): ui_clock_stats */
         uint32_t w[8];
         uint8_t b[32];

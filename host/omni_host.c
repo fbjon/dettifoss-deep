@@ -463,7 +463,16 @@ static int expect(const char *what, const char *val)
     int got;
     if (!strcmp(what, "restore"))                  /* the restore's answer: 0 waiting, 1 yes, 2 no (then asks no more) */
         got = ui_restore_answer();
-    else if (!strcmp(what, "playing"))
+    else if (!strncmp(what, "bowed:", 6)) {        /* bowed:NAME[@K]: the Bowed table's value x 1000 */
+        char nm[64] = {0}, *at;
+        int k = 0;
+        snprintf(nm, sizeof nm, "%.63s", what + 6);
+        if ((at = strchr(nm, '@')) != 0) {
+            *at = 0;
+            k = atoi(at + 1);
+        }
+        got = (int)lroundf(1000.0f * dr_bowed_get(dr_bowed_key(nm), k));
+    } else if (!strcmp(what, "playing"))
         got = ui.playing;
     else if (!strcmp(what, "snap"))                /* the Live pages' settings: Snap, the chords' Keys (0 P), the arp's
                                                     * tempo, the knobs' page */
@@ -634,7 +643,7 @@ static int bowed_cmd(const char *ln, int lineno)
         return 0;
     ln += n;
     if (!strcmp(w, "defaults")) {
-        dr_bowed_defaults();
+        bowed_reset();
         return 0;
     }
     if (!strcmp(w, "only")) {
@@ -680,7 +689,7 @@ static int bowed_cmd(const char *ln, int lineno)
         if (sscanf(ln, "%f%n", &v, &n) < 1)
             break;
         ln += n;
-        if (dr_bowed_set(key, k++, v)) {
+        if (bowed_edit(key, k++, v)) {
             printf("line %d: bowed %s: past its %d values\n", lineno, w, dr_bowed_len(key));
             return 1;
         }
@@ -828,6 +837,7 @@ int main(int argc, char **argv)
                                                     * of it, "bowed defaults", "bowed only MASK" the sections heard */
             if (bowed_cmd(line + 5, lineno))
                 return 2;
+            ui_mark_dirty();                        /* (as the editor's changes: saved by themselves) */
             run_ms(1);
         } else if (!strcmp(cmd, "savecut")) {      /* savecut 1: a save cuts an audio block, as on the FM-1 */
             save_cut = atoi(a);

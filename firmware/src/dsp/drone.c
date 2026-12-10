@@ -2068,9 +2068,17 @@ int dr_bowed_set(int key, int k, float v)
             pl_own[q] = v;
         else
             ((float *)&bwt)[at] = v;
+        pl_dirty = 1;
+        if (at == BW_AT(a0q) || (at >= BW_AT(fallx) && at <= BW_AT(apx)) ||   /* (the bodies' values: made again,
+                                                 * pad_follow) */
+            (at >= BW_AT(eq) && at < BW_AT(pl_lo)))
+            bwt_dirty = 1;
     }
-    pl_dirty = bwt_dirty = 1;
     return 0;
+}
+float dr_bowed_def(int key, int k)
+{
+    return key >= 0 && key < BWT_NKEYS && k >= 0 && k < BWT_KEY[key].n ? ((const float *)&BWT_DEF)[BWT_KEY[key].at + k] : 0.0f;
 }
 void dr_bowed_defaults(void)
 {

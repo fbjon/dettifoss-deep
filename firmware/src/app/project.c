@@ -529,10 +529,97 @@ static int proj_load(void)
     return 0;
 }
 void song_as_saved(void) { song_h = hash_of(&song, sizeof song); }
+/* THE BOWED TABLE, saved after the song in its object: the values changed from the firmware's, each by a hash of its
+ * name, so a firmware with more or fewer of them still reads the rest. Not kept in RAM: written into the store's
+ * buffer as the song saves, read from it as the song loads */
+typedef struct {
+    uint16_t key;
+    uint8_t k, rsv;
+    float v;
+} bw_rec_t;
+typedef struct {
+    uint32_t magic;
+    uint16_t n, rsv;
+} bw_head_t;
+#define BW_MAGIC 0x31424444u                   /* "DDB1" */
+#define BW_AT ((sizeof(song_t) + 3u) & ~3u)    /* (in the object, after the song) */
+#define BW_MAX ((PLAT_STORE_MAX - BW_AT - sizeof(bw_head_t)) / sizeof(bw_rec_t))
+_Static_assert(BW_MAX >= 256, "the Bowed table's changes: room for both its bodies' EQ sets at least");
+static uint32_t bw_gen, bw_saved;              /* (a change to the table since the last save) */
+static uint16_t bw_hash(const char *n)
+{
+    uint32_t x = 2166136261u;
+    while (*n)
+        x = (x ^ (uint8_t)*n++) * 16777619u;
+    return (uint16_t)(x ^ x >> 16);
+}
+static uint32_t bowed_put(uint8_t *o)          /* the changed values after the song in o: the bytes in all */
+{
+    bw_head_t *h = (bw_head_t *)(void *)(o + BW_AT);
+    bw_rec_t *r = (bw_rec_t *)(void *)(h + 1);
+    int key, k;
+    uint32_t n = 0;
+    for (key = 0; key < dr_bowed_nkeys(); key++)
+        for (k = 0; k < dr_bowed_len(key); k++) {
+            const float v = dr_bowed_get(key, k);
+            if (v != dr_bowed_def(key, k) && n < BW_MAX) {
+                r[n].key = bw_hash(dr_bowed_name(key));
+                r[n].k = (uint8_t)k;
+                r[n].rsv = 0;
+                r[n++].v = v;
+            }
+        }
+    if (!n)
+        return sizeof song;
+    h->magic = BW_MAGIC;
+    h->n = (uint16_t)n;
+    h->rsv = 0;
+    return BW_AT + sizeof *h + n * sizeof *r;
+}
+static void bowed_get(const uint8_t *o, int len)   /* the table from an object as loaded (len bytes) */
+{
+    const bw_head_t *h = (const bw_head_t *)(const void *)(o + BW_AT);
+    const bw_rec_t *r = (const bw_rec_t *)(const void *)(h + 1);
+    int i, key;
+    if (len < (int)(BW_AT + sizeof *h) || h->magic != BW_MAGIC || h->n > BW_MAX ||
+        len < (int)(BW_AT + sizeof *h + h->n * sizeof *r))
+        return;
+    for (i = 0; i < h->n; i++)
+        for (key = 0; key < dr_bowed_nkeys(); key++)
+            if (bw_hash(dr_bowed_name(key)) == r[i].key) {
+                dr_bowed_set(key, r[i].k, r[i].v);
+                break;
+            }
+}
+int bowed_edit(int key, int k, float v)
+{
+    if (dr_bowed_set(key, k, v))
+        return -1;
+    bw_gen++;
+    return 0;
+}
+void bowed_reset(void)
+{
+    dr_bowed_defaults();
+    bw_gen++;
+}
+int bowed_kept(void)
+{
+    int key, k, n = 0;
+    for (key = 0; key < dr_bowed_nkeys(); key++)
+        for (k = 0; k < dr_bowed_len(key); k++)
+            n += dr_bowed_get(key, k) != dr_bowed_def(key, k);
+    return n;
+}
 int project_load(void)                         /* the project, then the song (whatever the project was) */
 {
     const int rc = proj_load();
-    const int n = plat_store_load(OBJ_SONG, &song, sizeof song);
+    uint8_t *o = (uint8_t *)plat_store_buf();
+    const int all = plat_store_load(OBJ_SONG, o, PLAT_STORE_MAX), n = all < (int)sizeof song ? all : (int)sizeof song;
+    if (n > 0)
+        memcpy(&song, o, (uint32_t)n);
+    bowed_get(o, all);                         /* (the Bowed table's changes, after the song) */
+    bw_saved = bw_gen;
     if (n < (int)offsetof(song_t, st) || song.magic != SONG_MAGIC || song.format != SONG_FORMAT) {
         memset(&song, 0, sizeof song);
         song_h = 0;
@@ -570,9 +657,15 @@ int project_save(void)                         /* the banks, the project, the so
             return rc;
     }
     h = hash_of(&song, sizeof song);
-    if (song.magic == SONG_MAGIC && h != song_h) {   /* (none yet: nothing to save) */
-        rc = plat_store_save(OBJ_SONG, &song, sizeof song);
+    if (song.magic == SONG_MAGIC && (h != song_h || bw_gen != bw_saved)) {   /* (none yet: nothing to save) */
+        const uint32_t g = bw_gen;
+        uint8_t *o = (uint8_t *)plat_store_buf();
+        if (plat_store_held())                 /* (the buffer holds a restore's object: saves wait) */
+            return -10;
+        memcpy(o, &song, sizeof song);
+        rc = plat_store_save(OBJ_SONG, o, bowed_put(o));
         song_h = rc ? 0u : h;
+        bw_saved = rc ? bw_saved : g;
     }
     return rc;
 }

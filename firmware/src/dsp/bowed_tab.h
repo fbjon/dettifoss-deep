@@ -57,9 +57,9 @@ BW(fallx, 1.8f)              /* the bodies' fall, x */
 BW(b1f, 1.25f)               /* the violins' B1 peak's frequency, x */
 BW(b1q, 0.5f)                /* ... its Q, x */
 BW(hillf, 1.0f)              /* ... the bridge hill's frequency, x */
-BW(a0x, 1.0f)                /* ... their peaks' dB, x: A0, B1, the bridge hill */
-BW(b1x, 1.0f)
-BW(hillx, 1.0f)
+BW(a0x, 1.0f)                /* ... the A0 peak's dB, x */
+BW(b1x, 1.0f)                /* ... the B1 peak's dB, x */
+BW(hillx, 1.0f)              /* ... the bridge hill's dB, x */
 BW(bwand, 0.15f)             /* each player's bow place wandering on its own, 2-5 Hz */
 BW(vhzx, 1.15f)              /* the players' vibrato rate, x the pad's */
 BW(vibx, 1.8f)               /* ... its depth, x the pad's */
@@ -67,10 +67,10 @@ BW(jit, 12.0f)               /* the slips' jitter, cents */
 BW(apg, 0.6f)                /* the bodies' diffusion: its allpasses' gain */
 BW(apx, 1.0f)                /* ... their times, x (read as the pad starts) */
 /* each instrument's vibrato (violins, violas, celli, basses): its depth x, its rate x, its depth's fall toward fff
- * (x 1 - this F), its players' drift x, its rate and width's wander; the rates' spread across players; each one's detune x */
+ * (x 1 - this F), its players' drift x, its rate and width's wander */
 BWA(vb, [4][5], {1.0f, 1.0f, 0.0f, 1.0f, 0.25f}, {1.0f, 1.0f, 0.0f, 1.0f, 0.25f}, {1.0f, 1.0f, 0.0f, 1.0f, 0.25f}, {1.0f, 1.0f, 0.0f, 1.0f, 0.25f})
-BW(vs, 0.24f)
-BWA(vd, [4], 1.0f, 1.0f, 1.0f, 1.0f)
+BW(vs, 0.24f)                /* the vibrato rates' spread across players */
+BWA(vd, [4], 1.0f, 1.0f, 1.0f, 1.0f)   /* each instrument's players' detune, x */
 /* the low sections' noise (celli, basses): the rosin even across the dynamics (x the light bow's base level; < 0: as
  * the others, more as the bow lightens), its air x */
 BW(lonz, 16.0f)
