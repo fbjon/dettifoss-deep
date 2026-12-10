@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# ALGORITHM, the expression, on each part: MIDI CC 1 at 0 (-100), 64 (the sound as set), 127 (+100), 4 s each, over
+# the progression's first chord at Thickness 60. The pad's kinds (Bowed pp .. fff; Strings' swell; Saws, Felt level and
+# filter), the drones alone (Thickness 0: their intensity), then aimed at the lead (a held note: its vibrato and
+# filter) and the arp (its accent).
+notips
+tap PLAY
+wait 1500
+tap HOME
+set 87 60
+padkind 4
+tapkey 0
+wait 2500
+wav expr-bowed.wav
+midi B0 01 00
+wait 4000
+midi B0 01 40
+wait 4000
+midi B0 01 7F
+wait 4000
+midi B0 01 40
+wait 1500
+wavstop
+padkind 3
+tapkey 0
+wait 2500
+wav expr-strings.wav
+midi B0 01 00
+wait 4000
+midi B0 01 40
+wait 4000
+midi B0 01 7F
+wait 4000
+midi B0 01 40
+wait 1500
+wavstop
+padkind 0
+tapkey 0
+wait 2500
+wav expr-saws.wav
+midi B0 01 00
+wait 4000
+midi B0 01 40
+wait 4000
+midi B0 01 7F
+wait 4000
+midi B0 01 40
+wait 1500
+wavstop
+padkind 2
+tapkey 0
+wait 2500
+wav expr-felt.wav
+midi B0 01 00
+wait 4000
+midi B0 01 40
+wait 4000
+midi B0 01 7F
+wait 4000
+midi B0 01 40
+wait 1500
+wavstop
+set 87 0
+wait 2500
+wav expr-drones.wav
+midi B0 01 00
+wait 4000
+midi B0 01 40
+wait 4000
+midi B0 01 7F
+wait 4000
+midi B0 01 40
+wait 1500
+wavstop
+padkind 0
+press SEL
+spin ALGO 1
+release SEL
+key 16 down
+wait 1500
+wav expr-lead.wav
+midi B0 01 00
+wait 4000
+midi B0 01 40
+wait 4000
+midi B0 01 7F
+wait 4000
+midi B0 01 40
+wait 1500
+wavstop
+key 16 up
+wait 1500
+tap ARP
+wait 1500
+wav expr-arp.wav
+midi B0 01 00
+wait 4000
+midi B0 01 40
+wait 4000
+midi B0 01 7F
+wait 4000
+midi B0 01 40
+wait 1500
+wavstop

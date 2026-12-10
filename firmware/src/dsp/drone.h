@@ -319,6 +319,11 @@ void dr_mix(int what, int db);                /* the mix: 0 the drones, 1 the pa
                                                * -31 (off) .. +6 dB over its own level (0) */
 void dr_lead_set(int what, int v);            /* the lead's playing: 0 Glide (ms, 0 .. 1000), 1 Vibrato and 2 Press
                                                * (% of the kind's, 0 .. 200) */
+void dr_expr(int part, int v);                /* THE EXPRESSION (ALGORITHM, MIDI CC 1 and 11), the player's: the most
+                                               * important quality of a part, -100..100, 0 the sound as set. Part 0 the
+                                               * background: the drones' intensity (Feedback, Character, level) and the
+                                               * pad's (Bowed: pp .. fff; Strings: its swell, level and bloom; the others
+                                               * level and filter); 1 the lead (vibrato, filter) and the arp (accent) */
 /* the arp: the chord's tones one at a time while a chord sounds (in the pad path) */
 #define DR_ARP_BPM_MIN 40
 #define DR_ARP_BPM_MAX 220

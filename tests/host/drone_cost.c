@@ -231,8 +231,10 @@ static void setup(int c)
         drone(1, 2, 2);
         dr_pad_kind(c == 15 ? 1 : c == 16 ? 3 : 4);
         pad_snap = c == 18 ? 50 : DR_SNAP_PAD;
-        if (c >= 17)
-            dr_set(P_DARK, 100);                                    /* (Bowed at fff: every bow's bite) */
+        if (c >= 17) {
+            dr_set(P_DARK, 100);
+            dr_expr(0, 100);                                        /* (Bowed at fff: every bow's bite) */
+        }
         dr_set(P_THICK, 100);
         dr_chord(0, 4500, 700, 1);
         dr_chord(1, 6000, 400, 1);

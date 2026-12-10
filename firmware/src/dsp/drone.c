@@ -709,7 +709,7 @@ void dr_param_text(int i, int v, char *b)
 }
 
 /* -------------------------------------------------------------- commands --- */
-enum { C_SET, C_PLAY, C_VOICE, C_PANIC, C_SLIDE, C_LFO_RESET, C_PSLIDE, C_SEED, C_DUCK, C_GEST, C_CHORD, C_CHORD_GO, C_LEAD, C_PAD, C_ARP, C_MIX };
+enum { C_SET, C_PLAY, C_VOICE, C_PANIC, C_SLIDE, C_LFO_RESET, C_PSLIDE, C_SEED, C_DUCK, C_GEST, C_CHORD, C_CHORD_GO, C_LEAD, C_PAD, C_ARP, C_MIX, C_EXPR };
 /* a load (boot, project_apply) posts every value at once, before the render drains any: the queue holds
  * them all (at 64 the last values of a saved sound were dropped at start-up, the macros among them; at 128 a test
  * setting the pad's 48 voices lost a third of them) */
@@ -763,6 +763,7 @@ void dr_lead_set(int what, int v)
         post(C_LEAD, 4 + what, v < 0 ? 0 : v > (what ? 200 : 1000) ? (what ? 200 : 1000) : v);
 }
 void dr_arp(int on) { post(C_ARP, 255, on ? 1 : 0); }
+void dr_expr(int part, int v) { post(C_EXPR, part ? 1 : 0, v < -100 ? -100 : v > 100 ? 100 : v); }
 void dr_arp_set(int what, int v) { post(C_ARP, what >= 0 && what < 9 ? what : 3, v); }
 /* the pad path's (C_PAD: a = voice * 4 + what, or PAD_G + what for the whole path) */
 #define PAD_G (4 * DR_PAD_N)
@@ -1076,6 +1077,7 @@ static struct {
  * page: dr_lead_set) */
 #define LD_LVL 0.25f
 #define LD_N 3
+#define LD_XF 1.2f                               /* the expression's on its filters, octaves either way */
 typedef struct {
     uint8_t n, wave[LD_N];
     float det[LD_N], gl[LD_N], gr[LD_N];        /* each oscillator: semitones from the note, its gains left, right */
@@ -1101,6 +1103,7 @@ typedef struct {
     float ia, ir;                               /* its Attack, Release (1 / s): its Sound's x P_LEAD_ATT, _REL, set
                                                  * before the hand-over */
     float vhz, fl;                              /* its vibrato's rate (Hz), the LFO on its filter now (octaves): the same */
+    float x;                                    /* the expression on it, -1 .. 1 (ALGORITHM: pad_follow): the same */
     int gate, kind;
 } ld_t;
 static ld_t ld __attribute__((aligned(32)));   /* the pad path's (dr_pad_run): written by the core that renders it,
@@ -1184,7 +1187,9 @@ static struct {
                                                  * high-pass's states, pvs_body) and their bows' noise */
     uint32_t nrnd;                              /* ... its source */
     uint8_t sb;                                 /* ... whether the bodies sounded */
-    float F, Ft;                                /* ... the bow's force (pp 0.08 .. fff 0.98), gliding to Ft (DARK, pad_follow) */
+    float F, Ft;                                /* ... the bow's force (pp 0.08 .. fff 0.98), gliding to Ft (the
+                                                 * expression, pad_follow) */
+    float xg, xb;                               /* the expression's: the pad's gain, Strings' bloom (x, 1 none) */
     float sa[2];                                /* ... and air (two one-poles) */
     int live;
 } pv __attribute__((aligned(32)));
@@ -1241,6 +1246,7 @@ static void pv_reset(void)
     pv.rnd = 0x9e3779b9u;
     pv.nrnd = 0x2545f491u;
     pv.F = pv.Ft = 0.5f;
+    pv.xg = pv.xb = 1.0f;
     pad_kind = 0;
     for (i = 0; i < (int)PV_CH_N; i++)
         pv_chd[i] = 0.0f;
@@ -1472,9 +1478,22 @@ static const move_t LIVE_MV[4][2][LIVE_N] = {
      {{P_REV_MIX, MK_TO, 65, 0, 60, 0, 0}, {P_REV_LEN, MK_TO, 85, 20, 100, 0, 0}, {P_DLY_MIX, MK_TO, 45, 30, 90, 0, 0},
       {P_DLY_REPEATS, MK_TO, 65, 40, 100, 0, 0}}},
 };
+/* THE EXPRESSION on the drones (ALGORITHM, Frej 2026-12-01): their intensity. Less, Feedback and Character go and the
+ * drones ease back; more, Feedback sings, Character and a little drive come in, the drones a little louder */
+#define EXPR_N 6
+static const move_t EXPR_MV[2][EXPR_N] = {
+    {{P_FEEDBACK, MK_ZERO, 0, 0, 60, 0, 0}, {P_CHAR, MK_ZERO, 0, 0, 60, 0, 0},
+     {DR_GP(0, GP_LEVEL), MK_ADD, -20, 20, 100, 0, 0}, {DR_GP(1, GP_LEVEL), MK_ADD, -20, 20, 100, 0, 0}},
+    {{P_FEEDBACK, MK_TO, 45, 0, 100, 0, 0}, {P_CHAR, MK_ADD, 35, 0, 80, 0, 0},
+     {DR_GP(0, GP_LEVEL), MK_ADD, 8, 0, 100, 0, 0}, {DR_GP(1, GP_LEVEL), MK_ADD, 8, 0, 100, 0, 0},
+     {DR_GP(0, GP_DRIVE), MK_ADD, 15, 40, 100, 0, 0}, {DR_GP(1, GP_DRIVE), MK_ADD, 15, 40, 100, 0, 0}},
+};
 static float th_pm[DR_NGROUPS] = {1.0f, 1.0f}, th_gm[DR_NGROUPS] = {1.0f, 1.0f};   /* Thickness: each drone's partner
                                                   * and the whole drone, as far as they're left in, 0..1 */
-static int live_on(void) { return base[P_DARK] | base[P_THICK] | base[P_MOTION] | base[P_SPACE]; }
+static int8_t ex_t[2];                           /* THE EXPRESSION (ALGORITHM, dr_expr): the background's (the drones and
+                                                  * the pad), the lead's and the arp's, -100..100, 0 the sound as set */
+static float ex_s[2];                            /* ... gliding there (the pad path's, pad_follow), -1 .. 1 */
+static int live_on(void) { return base[P_DARK] | base[P_THICK] | base[P_MOTION] | base[P_SPACE] | ex_t[0]; }
 static float mv_lvl[DR_NGEST][MV_N];             /* each key's moves' levels now, 0..1 (gliding) */
 static float mac_last[DR_NGEST];                 /* each key's amount last time ... */
 static uint8_t mac_out;                          /* ... and which are on their way out (bit m: 8 gestures) */
@@ -1766,6 +1785,15 @@ static void macro_apply(uint32_t n)              /* the offsets again, n samples
         const float a = (float)(lv < 0 ? -lv : lv) * 0.01f;
         const move_t *row = LIVE_MV[m][lv > 0];
         for (k = 0; lv && k < LIVE_N && (row[k].d || row[k].kind != MK_ADD); k++) {
+            const float l = mv_ease(a, row[k].in0, row[k].in1);
+            if (l > 0.0f)
+                mv_add(&row[k], l, off, on, pm, &flags);
+        }
+    }
+    if (ex_t[0]) {                               /* THE EXPRESSION, the drones' share */
+        const float a = (float)(ex_t[0] < 0 ? -ex_t[0] : ex_t[0]) * 0.01f;
+        const move_t *row = EXPR_MV[ex_t[0] > 0];
+        for (k = 0; k < EXPR_N && (row[k].d || row[k].kind != MK_ADD); k++) {
             const float l = mv_ease(a, row[k].in0, row[k].in1);
             if (l > 0.0f)
                 mv_add(&row[k], l, off, on, pm, &flags);
@@ -2400,6 +2428,11 @@ static void drain(void)
             break;
         case C_MIX:                            /* a layer's level: 0 dB its own; -31 off */
             mx_t[a] = b == 0 ? 1.0f : b <= -31 ? 0.0f : fm_exp2f((float)b * (1.0f / 6.0206f));
+            break;
+        case C_EXPR:                           /* the expression: 0 the background, 1 the lead and the arp */
+            if (ex_t[a] != (int8_t)b && !a)
+                mac_dirty = 1;                 /* (the drones' share: macro_apply) */
+            ex_t[a] = (int8_t)b;
             break;
         case C_ARP:
             if (a == 255)
@@ -3663,13 +3696,14 @@ static __attribute__((noinline)) void lead_run(uint32_t n)             /* into p
         pr = ld.press * ld_presk;
         ld.vph += ld.vhz * dt;
         ld.vph -= ld.vph >= 1.0f ? 1.0f : 0.0f;
-        vib = (K->vib * ld.vib * ld.vib * ld_vibk + 0.25f * pr) * fm_sinf(2.0f * FM_PI * ld.vph);   /* pressed: +25 c */
+        vib = (K->vib * ld.vib * ld.vib * ld_vibk * (1.0f + ld.x) + 0.25f * pr) *
+              fm_sinf(2.0f * FM_PI * ld.vph);   /* pressed: +25 c; the expression: none .. twice the Sound's */
         ld.fpk += (0.45f - ld.fpk) * fm_minf(dt * (1.0f / 1.6f), 1.0f);   /* the swell settling */
         ld.fenv += ((ld.gate ? ld.fpk : 0.0f) - ld.fenv) * fm_minf(dt * (ld.gate ? 1.0f / 0.22f : 1.0f / 0.6f), 1.0f);
         ld.amp = ld.gate ? ld.amp + (1.0f - ld.amp) * fm_minf(dt * ld.ia, 1.0f)
                          : fm_maxf(ld.amp - ld.amp * dt * ld.ir - 1e-5f, 0.0f);
         da = (ld.amp - a) * (1.0f / (float)CR);
-        fc = K->f0 * fm_exp2f(K->fenv * ld.fenv + (ld.pitch - 60.0f) * (1.0f / 24.0f) + 1.5f * pr + ld.fl);
+        fc = K->f0 * fm_exp2f(K->fenv * ld.fenv + (ld.pitch - 60.0f) * (1.0f / 24.0f) + 1.5f * pr + ld.fl + LD_XF * ld.x);
         g = fm_tanf(FM_PI * fm_minf(fc, 0.4f * DR_SR) * (1.0f / DR_SR));
         a1 = 1.0f / (1.0f + g * (g + k));
         a2 = g * a1;
@@ -4289,13 +4323,13 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         inc = note_inc(v->note);
                 }
                 ph = v->ph;
-                gl = v->gl * (PV_GAIN * mx[MX_PAD]);
-                gr = v->gr * (PV_GAIN * mx[MX_PAD]);
+                gl = v->gl * (PV_GAIN * mx[MX_PAD] * pv.xg);
+                gr = v->gr * (PV_GAIN * mx[MX_PAD] * pv.xg);
                 if (v->wave == PV_FBFM) {           /* a sine moved by its last two outputs (the DX's way, against
                                                      * squeal): near a sine quiet, saw-like full, as a bow presses; less
                                                      * high up, where it would alias */
                     const float b = (0.5f + 0.9f * fm_minf(v->amp / fm_maxf(v->pk, 0.01f), 1.0f)) *
-                                    fm_clampf((0.08f - inc) * 25.0f, 0.3f, 1.0f) * (0.5f / FM_TWO_PI);
+                                    fm_clampf((0.08f - inc) * 25.0f, 0.3f, 1.0f) * (0.5f / FM_TWO_PI) * pv.xb;
                     float f0 = v->fb0, f1 = v->fb1;
                     for (j = j0; j < je; j++) {
                         const float x = fm_sin_turns(ph + b * (f0 + f1));
@@ -4732,12 +4766,36 @@ static void pad_follow(void)
     const float dk = (float)base[P_DARK] * 0.01f, mo = (float)base[P_MOTION] * 0.01f;
     const float depth = (mo >= 0.0f ? 4.0f + 8.0f * mo : 4.0f * (1.0f + mo)) *
                         (par[P_PAD_FLFO] == 100 ? 1.0f : 0.01f * (float)par[P_PAD_FLFO]);
-    if (PAD_KIND[pad_kind].force > 0.0f) {      /* Bowed: DARK plays the bow (Frej, 2026-12-01), pp toward the
-                                                 * fingerboard .. fff at the bridge; the filter stays open */
-        pv.Ft = 0.5f + (dk < 0.0f ? 0.42f : 0.48f) * dk;
-        pv.fco = depth * lfo_s[0];
-    } else
-        pv.fco = (dk < 0.0f ? 30.0f : 18.0f) * dk + depth * lfo_s[0];
+    float x;
+    int i;
+    for (i = 0; i < 2; i++) {                    /* the expression, gliding (30 ms) */
+        const float t = (float)ex_t[i] * 0.01f, d = t - ex_s[i];
+        ex_s[i] = d > -1e-3f && d < 1e-3f ? t : ex_s[i] + d * fm_minf((float)pad_k * (1.0f / (0.03f * DR_SR)), 1.0f);
+    }
+    pv.fco = (dk < 0.0f ? 30.0f : 18.0f) * dk + depth * lfo_s[0];   /* DARK: the tone */
+    x = ex_s[0];                                 /* THE EXPRESSION (ALGORITHM, Frej 2026-12-01): each kind its own */
+    if (PAD_KIND[pad_kind].force > 0.0f) {       /* Bowed: the bow, pp toward the fingerboard .. fff at the bridge */
+        pv.Ft = 0.5f + (x < 0.0f ? 0.42f : 0.48f) * x;
+        pv.xg = pv.xb = 1.0f;
+    } else {                                     /* the others: louder (-12 .. +3 dB); Strings blooms, the rest open
+                                                  * their filter (-2 .. +1 octave) */
+        pv.xg = x == 0.0f ? 1.0f : fm_exp2f(x < 0.0f ? 2.0f * x : 0.5f * x);
+        if (PAD_KIND[pad_kind].sec[0].wave == PV_FBFM)
+            pv.xb = 1.0f + (x < 0.0f ? 0.5f : 0.3f) * x;
+        else {
+            pv.xb = 1.0f;
+            pv.fco += (x < 0.0f ? 24.0f : 12.0f) * x;
+        }
+    }
+    x = ex_s[1];                                 /* the lead: its vibrato and its filters (lead_run); the arp, an
+                                                  * accent: louder (-9 .. +3 dB), brighter (an octave either way),
+                                                  * a little longer */
+    ld.x = x;
+    if (x != 0.0f) {
+        ar.g *= fm_exp2f(x < 0.0f ? 1.5f * x : 0.5f * x);
+        ar.fl += x;
+        ar.dec *= fm_exp2f(-0.5f * x);
+    }
 }
 
 void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)

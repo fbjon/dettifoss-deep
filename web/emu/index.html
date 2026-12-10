@@ -424,7 +424,7 @@ header nav { z-index: 6; }
         <li>Tap <kbd>PLAY</kbd> and the drone fades in</li>
         <li>Tap a root, F3 to E4; the black keys above add minor, sus, 7 and the rest to the next chord</li>
         <li>Tap <kbd>SEL</kbd> to switch the way chords are played: P roots and modifiers, Q a root and a shape, R the whole keyboard. The labels on the panel follow</li>
-        <li>Turn SELECT for the knobs' pages: Play (Dark, Thick, Motion, Space), Chords (Snap, how a change lands; Height, the top note, and Spread, how far down the others reach), Arp, Lead (its Sound, the Preset's or your own; Glide, Vibrato, Press), Mix (the drones', pad's, lead's and arp's levels). ALGORITHM is Motion speed</li>
+        <li>Turn SELECT for the knobs' pages: Play (Dark, Thick, Motion, Space), Chords (Snap, how a change lands; Height, the top note, and Spread, how far down the others reach), Arp, Lead (its Sound, the Preset's or your own; Glide, Vibrato, Press), Mix (the drones', pad's, lead's and arp's levels). ALGORITHM is the expression: the part it's aimed at played softer or stronger (SEL + ALGORITHM aims it: the background, the lead or both)</li>
         <li>Tap <kbd>HOME</kbd> for the progression: F3 the next chord, F#3 the one before. <kbd>SEL</kbd> + <kbd>HOME</kbd>: the sound's pages (Niagara Drift's)</li>
       </ol>
     </div>
@@ -662,7 +662,7 @@ function drawLive(st) {
   });
   for (let i = 0; i < 4; i++)
     setJob(knobs[`KNOB${i + 1}`], L ? (kp ? (i === 3 && (st & 7) === 3 && kp[3] === "Keys" ? "Way" : kp[i]) : L.k[i]) : "", PALE);
-  setJob(knobs.ALGORITHM, L ? "Motion speed" : knobs.ALGORITHM.what, L ? PALE : knobs.ALGORITHM.col);
+  setJob(knobs.ALGORITHM, L ? "Expression" : knobs.ALGORITHM.what, L ? PALE : knobs.ALGORITHM.col);
   setJob(knobs.SELECT, L ? "Pages" : knobs.SELECT.what, L ? PALE : knobs.SELECT.col);
   setJob(buttons["OCT-"], L ? L.oct[0] : buttons["OCT-"].what, L ? PALE : buttons["OCT-"].col);
   setJob(buttons["OCT+"], L ? L.oct[1] : buttons["OCT+"].what, L ? PALE : buttons["OCT+"].col);
@@ -697,7 +697,7 @@ const TIP = { FX: "Space: the delay's repeats and mix, the reverb's length (to I
   EDIT: "Osc: X-Wave, pulse width (again: Sub · Drive: osc mix, with SEL the sub's wave; drive); hold to peek", GLO: "Setup 1: fade, morph, scene time, sync (again: Setup 2: tuning, tune, stereo width, pressure)",
   HOME: "The Live page: chords on the keys (again: the progression); SEL + HOME: the sound's pages, Drones and Pitch", SAVE: "Save; hold it first, then tap a white key: store a scene (in banks 1 to 6)", ARP: "On the Live pages the arp: tap on / off; held, the knobs are its Tempo, Division, Pattern, Length. Elsewhere Swell: tap for its page, tap again there: on / off; hold to peek", SEQ: "Partner: interval, detune (again: Pitch moves: Shift's move, pitch glide, Wander, its scale)",
   PLAY: "Drones in / out (with SEL: drone II alone)", REC: "Motion loop: tap to record knob moves, gestures and scenes, again to loop, again to stop", "OCT-": "LFO I: tap for the next shape (with SEL: the one before)", "OCT+": "LFO II: tap for the next shape (with SEL: the one before)",
-  SELECT: "On the Live pages: the knobs' pages, Play, Chords, Arp, Lead, Mix. Elsewhere the LFO rate", PRESETS: "On the Live pages the presets. Elsewhere Gesture time: how long every gesture takes, left slower, right faster", ALGORITHM: "On the Live pages Motion speed, the LFO rate. Elsewhere Movement: every LFO depth together",
+  SELECT: "On the Live pages: the knobs' pages, Play, Chords, Arp, Lead, Mix. Elsewhere the LFO rate", PRESETS: "On the Live pages the presets. Elsewhere Gesture time: how long every gesture takes, left slower, right faster", ALGORITHM: "On the Live pages the expression, like a mod wheel: Bowed pp to fff, the other pads' level and filter, the drones' intensity, the lead's vibrato and filter, the arp's accent. SEL + ALGORITHM: aimed at the background, the lead or both. Elsewhere Movement: every LFO depth together",
   KNOB1: "Drone I", KNOB2: "Drone I", KNOB3: "Drone II", KNOB4: "Drone II", MASTER: "Volume" };
 for (const [n, c] of [...Object.entries(buttons), ...Object.entries(knobs)]) if (TIP[n]) c.g.setAttribute("aria-description", TIP[n]);
 // the keys: the black ones as switches (and what they do on the LFO pages), the white ones as scenes
