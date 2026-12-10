@@ -35,6 +35,8 @@
  *                  (SEL + F3): REST: a tap steps; held, the chord is released, and letting go brings in the next
  *                  (air between).
  *                  HOLD: held, the chord plays; let go, it's released, and the next hold brings in the next.
+ *                  Either way a quick tap (REST), or a quick lift and press again (HOLD), goes straight on: a
+ *                  legato change, no rest (PG_TAP_MS)
  *                  While a chord rests the drones move to the next one's notes, so it comes in on them
  *   SEL + G5       BASS: the bass sounding held under the chords that follow, through rests too (G5 dim, "bass
  *                  held" under it on the screen), till SEL + G5 again (a tap alone was too easy to hit at the top of
@@ -117,6 +119,8 @@ static struct {
     uint8_t cr;                                /* ... its root, a pitch class */
     uint32_t save_t;                           /* when SAVE went down (a tap stores a step, a hold saves the project) */
     uint8_t save_sel;                          /* ... SEL held with it */
+    uint32_t rest_t;                           /* a rest to come (pg_rest_soon): when, 0 none */
+    int32_t rest_to;                           /* ... the step it moves the drones to */
     int8_t ex[2];                              /* ALGORITHM, the expression: the background's, the lead's (-100..100) */
     uint8_t etg;                               /* ... what it's aimed at (LV_EX_*) */
     uint8_t dip;                               /* Dip, % (SEL + Snap) */
@@ -379,6 +383,7 @@ static void lv_notes(void)                     /* the chord's notes to the drone
 }
 static void lv_send(void)                      /* the chord sounding to the drones, as Snap says */
 {
+    lv.rest_t = 0;
     lv_notes();
     dr_chord_go(1, lv.snap);
     lv.rest = 0;
@@ -450,6 +455,7 @@ static void pg_place(int pos)                  /* the song at place pos (the scr
 }
 static void pg_go(int pos)                     /* the step at pos in */
 {
+    lv.rest_t = 0;                             /* (a rest to come: never; the change legato, as Snap says) */
     pg_place(pos);
     pg_load(SG(lv.step));
     dr_chord_go(1, lv.snap);
@@ -475,6 +481,16 @@ static void pg_rest(int pos)                   /* released, the drones moving to
         lv.note[i] = was[i];
     dr_chord_rest(lv.snap, lv.pbass >= 0);     /* (a held bass sounds on through it) */
     lv.rest = 1;
+}
+/* a key's rest a moment late, PG_TAP_MS: a quick tap (REST) or a quick lift and press again (HOLD) goes straight on
+ * to the next chord, a legato change as Snap says, not a release and a new attack */
+#define PG_TAP_MS 150u
+static void pg_rest_soon(int pos)
+{
+    lv.rest_to = pos;
+    lv.rest_t = plat_ms() + PG_TAP_MS;
+    if (!lv.rest_t)
+        lv.rest_t = 1;
 }
 static void pg_jump(int s)                     /* SEL + a key, F4 .. E5: section s (its first step) */
 {
@@ -567,12 +583,12 @@ static void pg_keys(uint32_t keys, uint32_t ch)
             if (lv.hold)
                 pg_go(lv.to);
             else
-                pg_rest(lv.to);
+                pg_rest_soon(lv.to);
         } else if (lv.to >= 0) {               /* let go */
             if (lv.hold) {
                 lv.to = (int32_t)pg_pos(dir);
                 if (lv.to >= 0)
-                    pg_rest(lv.to);
+                    pg_rest_soon(lv.to);
                 lv.to = -1;
             } else {
                 pg_go(lv.to);
@@ -1575,6 +1591,11 @@ static void live_run(void)                     /* each frame: the lead's pressur
     if (ui.btn >> B_SAVE & 1u)
         lv.save_sel |= (uint8_t)(ui.btn >> B_SEL & 1u);
     sv = (uint8_t)(ui.btn >> B_SAVE & 1u);
+    if (lv.rest_t && (int32_t)(plat_ms() - lv.rest_t) >= 0) {   /* (a key's rest, its moment come) */
+        lv.rest_t = 0;
+        if (pg_play())
+            pg_rest(lv.rest_to);
+    }
     if (pg_play() && lv.nlead) {               /* the lead's key pressed harder: brighter, more vibrato */
         const int p = plat_pressure((uint32_t)lv.lead[lv.nlead - 1]);
         if (p >= 0 && (p - lv.lpress > 1 || lv.lpress - p > 1)) {
