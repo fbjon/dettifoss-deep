@@ -1720,6 +1720,7 @@ static void macro_apply(uint32_t n)              /* the offsets again, n samples
     for (m = 0; m < DR_NGEST; m++) {
         const move_t *row = MACRO_MV[m];
         float a = mac_amt(m);
+        const int idle = a <= 0.0f && mac_last[m] <= 0.0f;   /* (a key at rest: its moves at 0 stay there) */
         if (m == DR_G_CHORD && a < 0.3f && mac_last[m] >= 0.3f)   /* CHORD: its voices gone, the next press a new voicing */
             chord_vi = (chord_vi + 1 + (int)(mac_rand() * 3.999f)) % 5;
         if (a > mac_last[m] + 1e-4f)
@@ -1729,6 +1730,8 @@ static void macro_apply(uint32_t n)              /* the offsets again, n samples
         mac_last[m] = a;
         for (k = 0; k < MV_N && (row[k].d || row[k].kind != MK_ADD); k++) {
             const move_t *v = &row[k];
+            if (idle && mv_lvl[m][k] == 0.0f)
+                continue;
             float to = v->kind == MK_BUMP ? mv_ease(a, v->in0, v->in1) * (1.0f - mv_ease(a, v->out0, v->out1))
                      : mac_out >> m & 1u ? mv_ease(a, v->out0, v->out1) : mv_ease(a, v->in0, v->in1), *l = &mv_lvl[m][k];
             if (v->kind != MK_BUMP && (mac_out >> m & 1u))
@@ -1825,8 +1828,12 @@ static void macro_apply(uint32_t n)              /* the offsets again, n samples
     }
     for (i = 0; i < DR_NPARAMS; i++) {
         int v;
-        moff[i] = on[i] == 1 ? (int16_t)MOFF_ON : on[i] == 2 ? (int16_t)MOFF_OFF
-                                                 : (int16_t)(off[i] + (off[i] >= 0.0f ? 0.5f : -0.5f));
+        const int16_t mo = on[i] == 1 ? (int16_t)MOFF_ON : on[i] == 2 ? (int16_t)MOFF_OFF
+                                                     : (int16_t)(off[i] + (off[i] >= 0.0f ? 0.5f : -0.5f));
+        if (mo == moff[i])                       /* (the same offset: par is heard() already, as a value's every
+                                                  * change sets it) */
+            continue;
+        moff[i] = mo;
         v = heard(i);
         if (v != par[i]) {
             par[i] = (int16_t)v;
