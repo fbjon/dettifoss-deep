@@ -21,7 +21,8 @@ BW(grip, 0.35f)              /* the bow's bite at a stroke's start */
 BW(stag, 1.0f)               /* the players' come-down apart, x */
 BW(hit, 0.0f)                /* a loud stroke's hit, x level at its height */
 BW(hitt, 0.2f)               /* ... its fall (s) */
-BW(odx, 1.0f)                /* the players' detune, x */
+BW(odx, 1.0f)                /* how far the players come into tune as they draw together, x */
+BW(detx, 1.0f)               /* the players' spread in tune about their section's middle, x */
 BW(drx, 1.0f)                /* their drift, x */
 BW(ji, 0.0f)                 /* just intonation, 0..1 */
 BW(rux, 1.0f)                /* a turn's irregular slipping, x */
@@ -106,3 +107,7 @@ BWA(eql, [PVS_NB][PVX_N][4], \
     {{2.0f, 387.4f, -0.10f, 0.70f}, {3.0f, 859.0f, 0.61f, 0.70f}, {1.0f, 3332.9f, 2.94f, 3.60f}, {1.0f, 275.0f, 6.00f, 7.97f}, {1.0f, 503.1f, 7.27f, 3.59f}, {1.0f, 2693.2f, 0.59f, 7.06f}, {1.0f, 3013.8f, -2.24f, 0.58f}, {1.0f, 2292.4f, 6.65f, 2.11f}}, \
     {{2.0f, 671.0f, -9.26f, 0.70f}, {3.0f, 6507.6f, -0.95f, 0.70f}, {1.0f, 404.3f, 14.41f, 5.92f}, {1.0f, 1961.9f, 15.00f, 1.13f}, {1.0f, 505.3f, 10.47f, 4.26f}, {1.0f, 275.8f, 5.34f, 5.06f}, {1.0f, 201.6f, 12.56f, 7.44f}, {1.0f, 1904.7f, -13.28f, 1.00f}},)
 #endif
+/* PLAYERS (MOTION, when the pad is Bowed: -100 a tight unison .. 100 a loose section): each of klmin, detx, drx, k0in,
+ * inton, vs, landw and stag moves from its value above toward its value at -100 (pl_lo) or at 100 (pl_hi) */
+BWA(pl_lo, [8], 0.15f, 0.4f, 0.3f, 0.1f, 0.0f, 0.08f, 0.3f, 0.4f)
+BWA(pl_hi, [8], 0.9f, 1.7f, 2.0f, 0.8f, 12.0f, 0.5f, 2.0f, 1.8f)

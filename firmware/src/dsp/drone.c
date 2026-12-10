@@ -1995,6 +1995,37 @@ static const struct {
 };
 #define BWT_NKEYS ((int)(sizeof BWT_KEY / sizeof BWT_KEY[0]))
 static volatile int bwt_dirty;                   /* (set: the bodies' filters and lines made again, pad_follow) */
+#define BW_AT(n) ((int)(offsetof(bwt_t, n) / sizeof(float)))
+#define PL_N 8                                   /* PLAYERS' values (bowed_tab.h), their places in bwt */
+static const uint16_t PL_AT[PL_N] = {BW_AT(klmin), BW_AT(detx), BW_AT(drx), BW_AT(k0in), BW_AT(inton), BW_AT(vs),
+                                     BW_AT(landw), BW_AT(stag)};
+static float pl_own[PL_N], pl_s, pl_t;          /* (their values as set; PLAYERS now, gliding, and where it's going) */
+static int pl_dirty;
+static int pl_k(int at)                          /* a value's PLAYERS index, or -1 */
+{
+    int k;
+    for (k = 0; k < PL_N; k++)
+        if (PL_AT[k] == at)
+            return k;
+    return -1;
+}
+static void pl_own_set(void)                     /* (bwt as set: PLAYERS from there) */
+{
+    int k;
+    for (k = 0; k < PL_N; k++)
+        pl_own[k] = ((const float *)&bwt)[PL_AT[k]];
+    pl_dirty = 1;
+}
+static void pl_apply(void)                       /* bwt's PLAYERS values, from their own toward pl_lo or pl_hi */
+{
+    const float x = pl_s;
+    int k;
+    for (k = 0; k < PL_N; k++) {
+        const float o = pl_own[k];
+        ((float *)&bwt)[PL_AT[k]] = x == 0.0f ? o : x < 0.0f ? o - x * (bwt.pl_lo[k] - o) : o + x * (bwt.pl_hi[k] - o);
+    }
+    pl_dirty = 0;
+}
 int dr_bowed_nkeys(void)
 {
     return BWT_NKEYS;
@@ -2020,19 +2051,31 @@ int dr_bowed_key(const char *name)
 }
 float dr_bowed_get(int key, int k)
 {
-    return key >= 0 && key < BWT_NKEYS && k >= 0 && k < BWT_KEY[key].n ? ((const float *)&bwt)[BWT_KEY[key].at + k] : 0.0f;
+    if (key < 0 || key >= BWT_NKEYS || k < 0 || k >= BWT_KEY[key].n)
+        return 0.0f;
+    {
+        const int at = BWT_KEY[key].at + k, q = pl_k(at);
+        return q >= 0 ? pl_own[q] : ((const float *)&bwt)[at];   /* (PLAYERS': as set) */
+    }
 }
 int dr_bowed_set(int key, int k, float v)
 {
     if (key < 0 || key >= BWT_NKEYS || k < 0 || k >= BWT_KEY[key].n)
         return -1;
-    ((float *)&bwt)[BWT_KEY[key].at + k] = v;
-    bwt_dirty = 1;
+    {
+        const int at = BWT_KEY[key].at + k, q = pl_k(at);
+        if (q >= 0)
+            pl_own[q] = v;
+        else
+            ((float *)&bwt)[at] = v;
+    }
+    pl_dirty = bwt_dirty = 1;
     return 0;
 }
 void dr_bowed_defaults(void)
 {
     bwt = BWT_DEF;
+    pl_own_set();
     bwt_dirty = 1;
 }
 #define PVB_FRESH 4                              /* new players a marcato change may bring in (pvb_marcato) */
@@ -2387,6 +2430,7 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
 #ifdef PV_ONLY_SEC                               /* (a test: one section alone, at one tone) */
             heard = heard && k == PV_ONLY_SEC && i == (PV_ONLY_SEC == 1 ? 1 : i);
 #endif
+            const float dx = pk->force > 0.0f ? bwt.detx : 1.0f;   /* (Bowed: its players' spread, x) */
             for (c = 0; c < q->copies && n < PADC_HALF; c++, n++) {
                 const float o = q->copies > 1 ? (float)(2 * c) / (float)(q->copies - 1) - 1.0f : 0.0f;
                 /* (a section's players: their places and their tunings shuffled, so the flattest isn't the leftmost) */
@@ -2402,10 +2446,10 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
                 if (c)
                     heard = 0;
 #endif
-                pad_voice_set(v0 + n, q->wave, nt + (q->copies > 1 ? o * det : det), (q->body ? od : o) * sp * q->w,
+                pad_voice_set(v0 + n, q->wave, nt + (q->copies > 1 ? o * det * dx : det), (q->body ? od : o) * sp * q->w,
                               heard ? (q->body ? lb : l) * (pk->force > 0.0f ? bwt.secg[k & 7] : 1.0f) : 0.0f, glide, i ? pk->scoop : 0.0f, q->body);
                 pv.v[v0 + n].cut &= 24u;              /* (a change's turn kept) */
-                pv.v[v0 + n].od = 100.0f * (q->copies > 1 ? o * det : det);
+                pv.v[v0 + n].od = 100.0f * (q->copies > 1 ? o * det * dx : det);
                 pv.v[v0 + n].jt = jc[ti];
             }
         }
@@ -4400,6 +4444,8 @@ static void pv_body_init(void)
 {
     int b;
     bwt = BWT_DEF;                               /* (the Bowed pad's table as tuned) */
+    pl_own_set();
+    pl_s = pl_t = 0.0f;
     pvs_init();
     for (b = 0; b < 4; b++) {
         const float A = fm_exp2f(PVB_DB[b] * (3.3219281f / 40.0f)), w = 2.0f * FM_PI * PVB_F[b] * (1.0f / DR_SR);
@@ -5752,6 +5798,15 @@ static void pad_follow(void)
                         (par[P_PAD_FLFO] == 100 ? 1.0f : 0.01f * (float)par[P_PAD_FLFO]);
     float x;
     int i;
+    {                                            /* PLAYERS (Bowed: MOTION), gliding (0.2 s) */
+        const float d = pl_t - pl_s;
+        if (d != 0.0f) {
+            pl_s = d > -1e-3f && d < 1e-3f ? pl_t : pl_s + d * fm_minf((float)pad_k * (1.0f / (0.2f * DR_SR)), 1.0f);
+            pl_dirty = 1;
+        }
+        if (pl_dirty)
+            pl_apply();
+    }
     for (i = 0; i < 2; i++) {                    /* the expression, gliding (30 ms) */
         const float t = (float)ex_t[i] * 0.01f, d = t - ex_s[i];
         ex_s[i] = d > -1e-3f && d < 1e-3f ? t : ex_s[i] + d * fm_minf((float)pad_k * (1.0f / (0.03f * DR_SR)), 1.0f);
@@ -5761,8 +5816,10 @@ static void pad_follow(void)
     if (PAD_KIND[pad_kind].force > 0.0f) {       /* Bowed: the bow, pp toward the fingerboard .. fff at the bridge */
         pv.Ft = 0.5f + (x < 0.0f ? 0.42f : 0.48f) * x;
         pv.xg = pv.xb = 1.0f;
+        pl_t = mo;                               /* MOTION: PLAYERS, a tight unison .. a loose section */
     } else {                                     /* the others: louder (-12 .. +3 dB); Strings blooms, the rest open
                                                   * their filter (-2 .. +1 octave) */
+        pl_t = 0.0f;
         pv.xg = x == 0.0f ? 1.0f : fm_exp2f(x < 0.0f ? 2.0f * x : 0.5f * x);
         if (PAD_KIND[pad_kind].sec[0].wave == PV_FBFM)
             pv.xb = 1.0f + (x < 0.0f ? 0.5f : 0.3f) * x;
