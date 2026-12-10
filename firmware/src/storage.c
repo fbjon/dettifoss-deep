@@ -137,6 +137,12 @@ static int st_load(uint32_t obj, void *dst, uint32_t max)
     return (int)h.len;
 }
 
+static int st_clear(uint32_t obj)              /* both copies erased: none stored (a factory reset) */
+{
+    int rc = st_erase(st_sector(obj, 0));
+    return rc ? rc : st_erase(st_sector(obj, 1));
+}
+
 static int st_save(uint32_t obj, const void *src, uint32_t len)
 {
     uint32_t seq, base, off;

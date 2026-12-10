@@ -23,6 +23,7 @@ FAR = ["chord_run", "dr_partner_semi", "dly_ms_now", "rv_block", "rv_clear", "rv
 CALLS_BY_POINTER = {
     "st_read": ["fl_read_ram"], "st_erase": ["fl_erase4k_ram"], "ota_erase": ["fl_erase4k_ram"],
     "fl_write": ["fl_prog_ram"], "fm1_cstart": ["fl_jedec_ram"],                # the flash's RAM code (FL_FAR)
+    "fm1_main": ["fl_jedec_ram"],               # (fm1_cstart's when the compiler inlines it there)
     "dr_render": FAR + ["render_group", "fx_run"], "render_group": FAR, "fx_run": FAR,
     "c2_work": ["c2_pad_job"],                  # the second core's job, done by the first when the second is off
     "fm1_cpu1_main": ["c2_work"],               # (the second core's own loop, on its own stack: not a root here)

@@ -160,6 +160,8 @@ int plat_store_load(uint32_t obj, void *dst, uint32_t max)
     return n;
 }
 int plat_store_held(void) { return 0; }
+static int restart_due;
+void plat_restart(void) { restart_due = 1; }   /* (run_ms: as "reboot", once the frame is drawn and let go of) */
 int plat_store_save(uint32_t obj, const void *src, uint32_t len)
 {
     if (obj >= OBJ_NOBJ || len > PLAT_STORE_MAX)
@@ -418,6 +420,12 @@ static void run_ms(uint32_t ms)
         if (now_ms >= ui_due) {
             ui_due = now_ms + 16;
             ui_frame();
+            if (restart_due && ui.ver_drawn && !held_btn) {   /* a soft restart, once the hands are off (as on the
+                                                            * FM-1): the flash kept, everything else afresh */
+                restart_due = 0;
+                memset(&proj, 0, sizeof proj);
+                boot();
+            }
         } else {
             ui_input_only();
         }
@@ -497,6 +505,8 @@ static int expect(const char *what, const char *val)
         got = keymap_on();
     else if (!strcmp(what, "mtime"))              /* Gesture time, 0..100 (PRESETS; 50 as set, higher slower) */
         got = proj.mtime;
+    else if (!strcmp(what, "build_screen"))       /* the build's screen (GLO held a second) showing */
+        got = ui.ver_drawn;
     else if (!strcmp(what, "dirty"))
         got = ui.dirty;
     else if (!strcmp(what, "loop"))                /* the motion loop: 0 idle, 1 recording, 2 playing */

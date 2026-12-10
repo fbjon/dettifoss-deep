@@ -333,6 +333,22 @@ int plat_store_save(uint32_t obj, const void *src, uint32_t len)
     return !flash_ok ? -9 : st_hold ? -10 : st_save(obj, src, len);
 }
 int plat_store_held(void) { return st_hold; }
+int plat_store_clear(void)                      /* a factory reset: everything saved erased but the panel's calibration,
+                                                 * which belongs to the unit (as a backup leaves it out) */
+{
+    uint32_t obj;
+    int rc = !flash_ok ? -9 : st_hold ? -10 : 0;
+    for (obj = 0; !rc && obj < OBJ_NOBJ; obj++) {
+        uint32_t tries = 0;
+        if (obj == OBJ_PANEL)
+            continue;
+        while ((rc = st_clear(obj)) == -21 && tries++ < 100u)   /* the second core busy with the flash's code: */
+            fm1_delay_ms(2);                                    /* again, after its job */
+    }
+    return rc;
+}
+static uint32_t restart_at;                     /* a restart asked (plat_restart): when, ms; 0 none */
+void plat_restart(void) { restart_at = fm1_ms + 300u; }   /* (the screen and a reply out first) */
 
 static volatile uint32_t audio_cpu_pct, audio_xruns;
 uint32_t plat_cpu_pct(void) { return audio_cpu_pct; }

@@ -317,6 +317,41 @@ static void enter_uboot(const char *why)
     fm1_enter_uboot();
 }
 
+/* FACTORY RESET: SEL + SAVE held (and nothing else) while it's switched on. It asks first: PLAY erases the sound, the
+ * scene banks and the song, and it starts again as a new FM-1 (the panel's calibration stays: it belongs to the
+ * unit); any other button, or half a minute without one, keeps everything and starts as usual. Over USB,
+ * tools/fm1_install.py --reset (0x7D, below) */
+static __attribute__((noinline)) void factory_reset(void)   /* (out of the start's own frame) */
+{
+    uint32_t t0 = fm1_ms, p;
+    const uint32_t play = 1u << panel.btn[B_PLAY];
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    draw_text_box(0, 18, 240, &FONT_B, "FACTORY RESET", C_HI, 1);
+    draw_text_box(0, 62, 240, &FONT_S, "ERASES THE SOUND,", C_WHITE, 1);
+    draw_text_box(0, 82, 240, &FONT_S, "THE SCENES AND THE SONG.", C_WHITE, 1);
+    draw_text_box(0, 102, 240, &FONT_S, "THE CALIBRATION STAYS.", C_GRAY, 1);
+    draw_text_box(0, 150, 240, &FONT_S, "PLAY: ERASE", C_HI, 1);
+    draw_text_box(0, 172, 240, &FONT_S, "ANY OTHER: KEEP", C_WHITE, 1);
+    while (fm1_in.buttons && fm1_ms - t0 < 30000u)  /* let go first */
+        fm1_wdt_feed();
+    fm1_input_edges(0);
+    t0 = fm1_ms;
+    for (p = 0; !p && fm1_ms - t0 < 30000u;) {
+        fm1_wdt_feed();
+        p = fm1_input_edges(0);
+    }
+    if (p != play) {                                /* kept */
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        return;
+    }
+    fm1_audio_stop();
+    draw_text_box(0, 150, 240, &FONT_S, "ERASING...", C_HI, 1);
+    draw_text_box(0, 172, 240, &FONT_S, plat_store_clear() ? "FLASH ERROR" : "", C_WHITE, 1);
+    fm1_delay_ms(800);
+    bootguard.pending = 0;                          /* meant: not a failed start */
+    fm1_reboot();
+}
+
 /* SAFE MODE: it crashed (or hung) twice while starting. Nothing that makes sound runs: no audio,
  * no engine, no UI; USB is on, so the web installer (FoMni, or the stock firmware) and M-UPGRADE can
  * reach it. PLAY tries again. The chip's own update mode stays the last resort (fm1_cstart). */
@@ -532,6 +567,16 @@ static void backup_cmd(uint32_t cmd, const uint8_t *b, uint32_t n)
         fm1_delay_ms(50);                           /* the reply to the last commit out first */
         bootguard.pending = 0;
         fm1_reboot();
+    } else if (cmd == 0x7Du) {                      /* factory reset (above): "ERASE" -> 0x7D [0 erased, it restarts /
+                                                     * 1 refused (a restore under way) / 2 flash error] */
+        uint8_t code = n == 5u && b[0] == 'E' && b[1] == 'R' && b[2] == 'A' && b[3] == 'S' && b[4] == 'E' &&
+                       !rx_staged && !rx_asking && !rx_restart && !st_hold ? 0u : 1u;
+        if (!code) {
+            fm1_audio_stop();
+            code = plat_store_clear() ? 2u : 0u;
+            rx_restart = fm1_ms + 300u;             /* (rx_run) as a new FM-1: nothing saved but the calibration */
+        }
+        ota_send_msg(0x7D, &code, 1u);
     }
 }
 
@@ -569,7 +614,7 @@ static uint32_t stk_used(const uint32_t *lo, const uint32_t *top)
 static void dbg_service(void)
 {
     uint32_t d = ota_take();
-    if (d >= 7u && ota_dec[2] >= 0x70 && ota_dec[2] <= 0x75) {
+    if (d >= 7u && ((ota_dec[2] >= 0x70 && ota_dec[2] <= 0x75) || ota_dec[2] == 0x7D)) {
         backup_cmd(ota_dec[2], ota_dec + 6, d - 7u);
     } else if (d == 7u && ota_dec[2] == 0x11) {
         ota_reply_identity();
@@ -707,6 +752,8 @@ static void fm1_main(void)
     fm1_delay_ms(30);
     if ((fm1_in.buttons & 3u) == 3u)
         panel_setup();                              /* OCT- + OCT+ held at power-on */
+    else if (fm1_in.buttons == ((1u << panel.btn[B_SEL]) | (1u << panel.btn[B_SAVE])))
+        factory_reset();                            /* SEL + SAVE held at power-on */
     fm1_delay_ms(400);
     ui_init();
 
@@ -769,6 +816,11 @@ static void fm1_main(void)
         rm_poll();                                  /* the panel played into the emulator (plat_fm1.c) */
         dbg_service();                              /* M-UPGRADE handshake, the load (other SysEx is dropped) */
         rx_run();
+        if (restart_at && fm1_ms >= restart_at && !fm1_in.buttons) {   /* a soft restart (plat_restart: the build's
+                                                    * screen), once let go of: what's held at the start acts there */
+            bootguard.pending = 0;
+            fm1_reboot();
+        }
         if (usb.ota_req) {
             usb.ota_req = 0;
             dr_play(0);
