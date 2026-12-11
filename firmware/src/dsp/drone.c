@@ -1186,6 +1186,9 @@ typedef struct {
                                                  * is on (0 lowest), its hand's place (semitones over the open string
                                                  * of its first finger) */
     float tw;                                   /* ... a change's turn: the time from the key to it (its way in) */
+    float bp, tl, gx;                           /* ... its bow's place as its stroke began (0 the frog .. 1 the tip,
+                                                 * pv_bow_at), its stroke's length (s), its intent now (the movement's,
+                                                 * bwt.mv: -1 .. 1) */
     float gs;                                   /* ... a glide's slide: semitones from the note it leaves, then a step
                                                  * to the new one (a shift, its finger sliding); 0 a plain glide */
     float ji, jt;                               /* its just intonation now and the one it drifts to (cents) */
@@ -2138,7 +2141,22 @@ static float bow_len(float f)
     const float x = fm_clampf((f - 0.25f) * (1.0f / 0.7f), 0.0f, 1.0f);
     return 8.0f - 5.2f * fm_powf(fm_maxf(x, 1e-6f), 0.9f);
 }
+/* (movement) a player's bow's place now: from where its stroke began, a whole bow in its instrument's bow_len */
+static float pv_bow_at(const pv_t *v)
+{
+    const float len = fm_maxf(bow_len(pv.F) * bwt.mvi[v->ins & 3][4], 0.5f);
+    return fm_clampf(v->bp + (v->up ? -1.0f : 1.0f) * (v->tl - v->tb) / len, 0.0f, 1.0f);
+}
 static uint32_t pvo_rnd = 0x6d2b79f5u;           /* (drain's own: a bow's come-down) */
+/* the players' intensity (a string player's: how much they put into the vibrato), 0 .. 1 (0 senza vibrato), apart
+ * from the dynamic; < 0: it follows the bow's force (dr_bowed_intensity) */
+static float pv_int = -1.0f;
+void dr_bowed_intensity(float x) { pv_int = x; }
+/* the vibrato's width by the intensity: wider by - fall x it, and from senza at 0 to the whole of it at bwt.vir */
+static float pv_vib_by(float in, float fall)
+{
+    return (1.0f - fall * in) * (bwt.vir > 0.0f ? fm_minf(in / bwt.vir, 1.0f) : 1.0f);
+}
 #if defined(OM_HOST) && !defined(PV_ONLY_K)
 int dr_bowed_only = 63;                          /* (the host's: the sections heard, "bowed only K") */
 #define PV_ONLY_K dr_bowed_only
@@ -2257,7 +2275,7 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
         v->ac = wave == PV_BOWED && note >= 64.0f && pvo_rand() < bwt.acc ? fm_clampf((pv.Ft - 0.3f) * 2.5f, 0.0f, 1.0f) : 0.0f;
         /* (Frej) vibrato sooner the louder the stroke; a hit (bwt.hit, for a future emphasis control):
          * at once, the bow's grip making a wide one easy */
-        v->vo = -(0.3f + 0.6f * pv_each(i, 0.3f)) * (wave == PV_BOWED ? bwt.von * (1.0f - bwt.vonf * pv.Ft) *
+        v->vo = -(0.3f + 0.6f * pv_each(i, 0.3f)) * (wave == PV_BOWED ? bwt.von * (1.0f - bwt.vonf * (pv_int >= 0.0f ? pv_int : pv.Ft)) *
                                                        (bwt.hit > 0.0f ? 1.0f - fm_clampf((pv.Ft - 0.5f) * 2.0f, 0.0f, 1.0f) : 1.0f) : 1.0f);
         v->sc = -scoop * (0.5f + 0.7f * pv_each(i, 0.7f));
         if (wave == PV_BOWED) {                 /* the bow comes down: not quite with the others (later when quiet, the
@@ -2268,6 +2286,9 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
             v->hv = 0.6f * (0.4f + 0.6f * f);
             v->sha = f > 0.82f && pvo_rand() < 0.4f ? 6.0f + 8.0f * pvo_rand() : 0.0f;
             v->tb = (0.15f + 0.85f * pvo_rand()) * bow_len(f);   /* (anywhere in its first bow) */
+            v->tl = v->tb;
+            v->bp = fm_maxf(1.0f - v->tb / fm_maxf(bow_len(f) * bwt.mvi[v->ins & 3][4], 0.5f), 0.0f);
+            v->gx = 0.0f;
             v->up = 0;
             v->xm1 = v->xm2 = 0.0f;
             v->gc = 2.0f;
@@ -2325,7 +2346,9 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
         v->gv = gt > 0.0f ? 1.0f / gt : fk >= 2 ? 1.0f / tg : 1.0f / tf;
         v->gs = fk == 2 ? (float)sh : fk == 3 ? (sh > 0 ? 0.15f : -0.15f) : 0.0f;   /* (onto another string: the
                                                  * old finger lifted as the hand goes, a hint of it) */
+        v->bp = pv_bow_at(v);                   /* (the stroke cut short: the next from here) */
         v->tb = fm_maxf(tt, 0.001f);
+        v->tl = v->tb;
         if (G <= 0.0f) {
             v->cut = (uint8_t)((v->cut & ~16u) | 8u);
             v->tw = v->tb;                      /* (its way in, pv_run) */
@@ -5189,17 +5212,28 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                                                             * quite even: its rate and width
                                                                             * wander, each player's own (no state) */
                                 const float e1 = pv_each(i, 0.37f), e2 = pv_each(i, 0.83f);
-                                wr = 1.0f + vw * fm_sin_turns(pv_tt * (0.5f + 0.6f * e1) + e2);
+                                wr = 1.0f + bwt.vrw * vw * fm_sin_turns(pv_tt * (0.5f + 0.6f * e1) + e2);
                                 wd = 1.0f + 1.6f * vw * fm_sin_turns(pv_tt * (0.3f + 0.5f * e2) + e1);
                             }
                             if (v->wave == PV_BOWED) {
-                                wr *= bwt.vb[v->ins & 3][1];
-                                wd *= bwt.vb[v->ins & 3][0] * (1.0f - bwt.vb[v->ins & 3][2] * pv.F);
+                                wd *= fm_clampf(1.0f + bwt.mv * bwt.mvi[v->ins & 3][2] * v->gx, 0.5f, 1.8f);   /* (movement:
+                                                     * wider as it swells) */
+                                wr *= bwt.vb[v->ins & 3][1] * (1.0f + bwt.vrd * fm_maxf(wd - 1.0f, 0.0f));   /* (wider:
+                                                     * a little quicker) */
+                                wd *= bwt.vb[v->ins & 3][0] * pv_vib_by(pv_int >= 0.0f ? pv_int : pv.F, bwt.vb[v->ins & 3][2]);
                             }
-                            v->vph += pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f)) * dm;
+                            v->vph += (v->wave == PV_BOWED ? fm_clampf(pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f)),
+                                                                     bwt.vhlo, bwt.vhhi)   /* (a hand's own limits) */
+                                                          : pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f))) * dm;
                             v->vph -= v->vph >= 1.0f ? 1.0f : 0.0f;
                             v->vo = fm_minf(v->vo + dm * (v->wave == PV_BOWED ? 1.0f / bwt.vramp : 1.0f / 0.8f), 1.0f);
-                            c += kv * wd * (bwt.vibx * pv.vib) * (1.0f + bwt.vibh * fm_clampf((v->note - 67.0f) * (1.0f / 12.0f), 0.0f, 1.0f)) * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * fm_sin_turns(v->vph);
+                            float vs = fm_sin_turns(v->vph);
+                            if (bwt.vtop > 0.0f && wd > 1.0f) {   /* (deeper: reaching further above the note than
+                                                                    * below it, its middle where it was) */
+                                const float h = fm_minf(bwt.vtop * (wd - 1.0f), 0.45f);   /* (under 0.5: one way up, one down) */
+                                vs += h * (vs * vs - 0.5f);
+                            }
+                            c += kv * wd * (bwt.vibx * pv.vib) * (1.0f + bwt.vibh * fm_clampf((v->note - 67.0f) * (1.0f / 12.0f), 0.0f, 1.0f)) * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * vs;
                         }
                         v->sc -= v->sc * fm_minf(dm * (v->wave == PV_BOWED ? 1.0f / bwt.intt : 1.0f / 0.05f), 1.0f);
                         cm = c;
@@ -5260,6 +5294,32 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         v->fb += ba * (v->fa - v->fb);
                         w = bn * v->fb;                 /* leaning in: harder and nearer the bridge */
                         fl = f = fm_clampf(F + 0.06f * w, 0.02f, 1.0f);
+                        if (bwt.mv > 0.0f) {            /* (movement) the bow's travel: heavier at the frog (the arm's
+                                                         * weight over it), lighter at the tip, the player making up for
+                                                         * most of it; a swell to the stroke's middle; the section
+                                                         * breathing together, slowly; the vibrato following (pv_run) */
+                            const float *mi = bwt.mvi[v->ins & 3];
+                            const float e = fm_clampf(1.0f - v->tb / fm_maxf(v->tl, 0.001f), 0.0f, 1.0f);
+                            const float sw = (fm_sinf(FM_PI * e) - 0.64f) * fm_minf(v->tl * (1.0f / 2.5f), 1.0f);
+                            const float e1 = pv_each(i, 0.29f), sr = bwt.mvhz * (0.8f + 0.15f * (float)(v->ins & 3));
+                            const float br = 0.7f * fm_sin_turns(pv_tt * sr + 0.23f * (float)(v->ins & 3)) +
+                                             0.3f * fm_sin_turns(pv_tt * sr * (1.3f + 0.4f * e1) + e1);
+                            v->gx = fm_clampf(0.8f * sw + 0.6f * br, -1.0f, 1.0f);
+                            const float d = bwt.mv * (mi[0] * (1.0f - 2.0f * pv_bow_at(v)) + mi[1] * sw + mi[3] * br);
+                            f = fm_clampf(f * (1.0f + d), 0.02f, 1.0f);   /* (the tone all of it, the level a share) */
+                            fl = fm_clampf(fl * (1.0f + bwt.mvl * d), 0.02f, 1.0f);
+                        }
+                        float vfd = 1.0f;               /* (the hand's vibrato in the tone: the instrument rocking
+                                                         * under the bow, a little heavier and lighter with it, the
+                                                         * level a little; the fingertip rolling, its damping twice
+                                                         * a cycle; the tone's corner only, not the slip's width,
+                                                         * so the noise doesn't pulse with it) */
+                        if (bwt.vbf > 0.0f || bwt.vbl > 0.0f || bwt.vbd > 0.0f) {
+                            const float on = fm_clampf(v->vo, 0.0f, 1.0f) * (1.0f - v->ac), e3 = pv_each(i, 0.47f);
+                            const float s1 = fm_sin_turns(v->vph + 0.15f * e3), s2 = fm_sin_turns(2.0f * v->vph + 0.25f + 0.2f * e3);
+                            fl = fm_clampf(fl * (1.0f + on * bwt.vbl * s1), 0.02f, 1.0f);
+                            vfd = (1.0f + on * bwt.vbd * s2) * (1.0f + on * bwt.vbf * s1 * 1.5f);   /* (the corner as f^1.5) */
+                        }
                         float hd = 0.0f;
                         if (v->gc < 1.0f) {             /* a new note, taken at the turn (pad_voice_set) */
                             if (v->gc < 0.0f) {
@@ -5304,6 +5364,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             pv.rnd ^= pv.rnd >> 17;
                             pv.rnd ^= pv.rnd << 5;
                             r = (float)(pv.rnd >> 8) * (1.0f / 16777216.0f);
+                            v->bp = pv_bow_at(v);
                             v->up ^= 1u;
                             v->ta = 0.0f;
                             v->hv = v->cut & 4u ? 0.6f * (0.4f + 0.6f * fl) : 0.0f;   /* (marcato: a heavy one, the
@@ -5312,7 +5373,8 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             v->xm1 = v->cut & 4u || v->xm1 > 0.0f ? v->xm1 : 1e-3f;
                             v->cut = (uint8_t)((v->cut & ~(4u | 8u)) | (v->cut & 8u ? 16u : 0u));   /* (
                                                      * a change's turn: on to its way out) */
-                            v->tb = bow_len(fl) * (0.85f + 0.3f * r);
+                            v->tb = bow_len(fl) * (0.85f + 0.3f * r) * (1.0f + bwt.mv * (bwt.mvi[v->ins & 3][4] - 1.0f));
+                            v->tl = v->tb;
                         }
                         {                               /* into the turn and out of it: the bow slower and lighter;
                                                          * a change's turn lighter still, and slower when
@@ -5401,7 +5463,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         k = (b - 1.0f) * ib;
                         {                               /* the corner: f0 x (3 + (37 + 30 f^3) f^1.5) */
                             const float sf = f * fm_rsqrtf(f);
-                            kc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf(ring * inc * (bwt.hc0 + (37.0f + bwt.hc3 * f * f * f) * f * sf), bwt.kc_max));
+                            kc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf(vfd * ring * inc * (bwt.hc0 + (37.0f + bwt.hc3 * f * f * f) * f * sf), bwt.kc_max));
                         }
                         {                               /* the level follows the bow as played, not its bite: 0.18 +
                                                          * 0.82 f^1.25 */

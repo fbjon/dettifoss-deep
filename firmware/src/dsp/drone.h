@@ -412,7 +412,8 @@ const char *dr_bowed_name(int key);
 int dr_bowed_len(int key);
 int dr_bowed_key(const char *name);             /* -1: no such key */
 float dr_bowed_get(int key, int k);
-float dr_bowed_def(int key, int k);            /* ... as tuned */
+float dr_bowed_def(int key, int k);
+void dr_bowed_intensity(float x);        /* the Bowed players' vibrato intensity, 0 .. 1, or < 0: as the dynamic */            /* ... as tuned */
 int dr_bowed_set(int key, int k, float v);      /* 0 ok */
 void dr_bowed_defaults(void);
 void dr_pad_env(int attack_ms, int release_ms);

@@ -22,6 +22,7 @@
  *   padkind K                    the pad Thickness brings in: 0 saws, 1 Wide saws, 2 Felt, 3 Strings, 4 Bowed (a Preset's, dr_pad_kind)
  *   bowed NAME[@K] V..           the Bowed table's NAME (bowed_tab.h) from its K-th value; bowed load / save FILE,
  *                                bowed defaults, bowed only MASK (the sections heard: 1 celli, 6 violas, 8 + 16 violins, 32 basses)
+ *   intensity X                  the Bowed players' vibrato intensity 0..100 (its width and how soon), -1 as the dynamic
  *   setting I V                  setting I (the sound's parameters, then the Live pages': ui.c) as the editor sets it;
  *                                settings prints them all
  *   peakreset                    restart the output peak (expect peak_db_min / peak_db_max)
@@ -842,6 +843,9 @@ int main(int argc, char **argv)
             if (bowed_cmd(line + 5, lineno))
                 return 2;
             ui_mark_dirty();                        /* (as the editor's changes: saved by themselves) */
+            run_ms(1);
+        } else if (!strcmp(cmd, "intensity")) {     /* intensity X: the Bowed players' vibrato intensity 0..100, -1 as the dynamic */
+            dr_bowed_intensity(atoi(a) < 0 ? -1.0f : 0.01f * (float)atoi(a));
             run_ms(1);
         } else if (!strcmp(cmd, "settings")) {      /* settings: print every setting, as the editor reads them */
             int i, lo, hi, def, kind;
