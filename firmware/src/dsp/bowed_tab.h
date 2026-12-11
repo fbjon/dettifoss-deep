@@ -115,7 +115,10 @@ BWA(pl_hi, [8], 0.9f, 1.7f, 2.0f, 0.8f, 12.0f, 0.5f, 2.0f, 1.8f)
 BW(mv, 0.0f)
 BW(mvhz, 0.09f)              /* ... the sections' breathing, Hz (each a little apart) */
 BW(mvl, 1.0f)                /* ... the level's share of it (the tone takes all of it) */
-BW(vrd, 0.0f)                /* the vibrato wider: slower, by this x its widening */
+BW(vrd, 0.0f)                /* the vibrato wider: quicker, by this x its widening */
+BW(vrw, 1.0f)                /* ... its rate's own wander, x (each player's rate its own, a little unsteady) */
+BW(vhlo, 0.0f)               /* ... its rate kept within these, Hz */
+BW(vhhi, 100.0f)
 BW(vtop, 0.0f)               /* ... and reaching further above the note than below, by this x its widening */
 /* ... each instrument's (violins, violas, celli, basses): the frog's weight against the tip's (the force, +- this);
  * the swell to a stroke's middle (x); the vibrato's width following it and the breathing (+- this); the section

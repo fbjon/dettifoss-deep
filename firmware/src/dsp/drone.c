@@ -5203,17 +5203,19 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                                                             * quite even: its rate and width
                                                                             * wander, each player's own (no state) */
                                 const float e1 = pv_each(i, 0.37f), e2 = pv_each(i, 0.83f);
-                                wr = 1.0f + vw * fm_sin_turns(pv_tt * (0.5f + 0.6f * e1) + e2);
+                                wr = 1.0f + bwt.vrw * vw * fm_sin_turns(pv_tt * (0.5f + 0.6f * e1) + e2);
                                 wd = 1.0f + 1.6f * vw * fm_sin_turns(pv_tt * (0.3f + 0.5f * e2) + e1);
                             }
                             if (v->wave == PV_BOWED) {
                                 wd *= fm_clampf(1.0f + bwt.mv * bwt.mvi[v->ins & 3][2] * v->gx, 0.5f, 1.8f);   /* (movement:
                                                      * wider as it swells) */
-                                wr *= bwt.vb[v->ins & 3][1] / (1.0f + bwt.vrd * fm_maxf(wd - 1.0f, 0.0f));   /* (wider:
-                                                     * slower, never still) */
+                                wr *= bwt.vb[v->ins & 3][1] * (1.0f + bwt.vrd * fm_maxf(wd - 1.0f, 0.0f));   /* (wider:
+                                                     * a little quicker) */
                                 wd *= bwt.vb[v->ins & 3][0] * (1.0f - bwt.vb[v->ins & 3][2] * pv.F);
                             }
-                            v->vph += pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f)) * dm;
+                            v->vph += (v->wave == PV_BOWED ? fm_clampf(pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f)),
+                                                                     bwt.vhlo, bwt.vhhi)   /* (a hand's own limits) */
+                                                          : pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f))) * dm;
                             v->vph -= v->vph >= 1.0f ? 1.0f : 0.0f;
                             v->vo = fm_minf(v->vo + dm * (v->wave == PV_BOWED ? 1.0f / bwt.vramp : 1.0f / 0.8f), 1.0f);
                             float vs = fm_sin_turns(v->vph);
