@@ -2303,8 +2303,13 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
          * a moment after the key (up to 60 ms, more for a longer glide), gliding there quick at first and settling
          * in (1 - (1 - x)^2.5), late ones a little faster, turning near the glide's end (Frej, 2026-12-01) */
         /* (life) glides by register: none at the top, the middle and bass a little longer, only some players */
+        /* (by the interval: a step slid, a leap jumped, now and then a long glide; and soon after the last change, a
+         * run, no glide but the same bow) */
         const float rg = fm_clampf((bwt.gltop - note) * (1.0f / (bwt.gltop - 48.0f)), 0.0f, 1.0f);
-        const float G = pv_each(i, 0.37f) < 0.65f ? pvb_g * rg * (0.7f + 0.6f * rg) : 0.0f, late = pvo_rand() * (0.06f + 0.25f * G);
+        const float gi = fm_clampf((bwt.gli1 - fm_fabsf(note - v->nt)) / fm_maxf(bwt.gli1 - bwt.gli0, 0.01f), 0.0f, 1.0f);
+        const int quick = v->tn < bwt.glq;
+        const float G = !quick && pv_each(i, 0.37f) < 0.65f * fm_maxf(gi, bwt.glbig) ? pvb_g * rg * (0.7f + 0.6f * rg) : 0.0f,
+                    late = pvo_rand() * (0.06f + 0.25f * G);
         v->tn = 0.0f;
         v->k0 = v->kl;                          /* (the spread goes on from where it was: no jump at the change) */
         v->ac = note >= 64.0f && pvo_rand() < bwt.acc ? fm_clampf((pv.Ft - 0.3f) * 2.5f, 0.0f, 1.0f) : 0.0f;
@@ -2326,7 +2331,7 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
          * another string it's quicker, 6-10 ms */
         const float tf = fk == 0 && note > v->nt ? bwt.slur_t * (1.5f + 1.5f * pvo_rand())
                        : fk >= 0 && fk < 2 ? bwt.slur_t * (0.75f + 0.5f * pvo_rand()) : bwt.slur_t * (1.0f + pvo_rand());
-        if (G <= 0.0f && pvo_rand() < bwt.slur + 0.1f * pv.Ft) {
+        if (G <= 0.0f && pvo_rand() < (quick ? bwt.slq : bwt.slur + 0.1f * pv.Ft)) {
             /* slurred: the new note under the same bow, a finger's change over 20-45 ms, the players not
              * quite together (up to 50 ms at pp, 110 at fff); the bow turns when it runs out, as it would */
             v->gc = -fm_maxf(pvo_rand() * (0.05f + 0.06f * pv.Ft) * bwt.landw, 0.001f);
@@ -5409,7 +5414,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             const float np = v->hv <= 0.0f ? 1.0f + 1.5f * e
                                            : f < 0.4f ? 4.0f + 6.0f * (1.0f - f) : f < 0.75f ? 2.0f + 3.0f * e : 5.0f + 7.0f * e;
                             const float x = t * (v->hv > 0.0f ? f0 : f0) / np;
-                            ru = x < 7.0f ? (v->hv > 0.0f ? 1.0f : bwt.rux) * fm_expf(-x) *
+                            ru = x < 7.0f ? (v->hv > 0.0f ? 1.0f : bwt.rux * bwt.rui[v->ins & 3]) * fm_expf(-x) *
                                             fm_minf(t * (v->hv > 0.0f ? 1.0f / 0.006f : 1.0f / 0.016f), 1.0f) : 0.0f;
                             if (v->hv > 0.0f) {
                                 if (bwt.hit > 0.0f)  /* the stroke's hit: louder for its first moments, loud */
