@@ -5207,8 +5207,10 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 wd = 1.0f + 1.6f * vw * fm_sin_turns(pv_tt * (0.3f + 0.5f * e2) + e1);
                             }
                             if (v->wave == PV_BOWED) {
-                                wd *= 1.0f + bwt.mv * bwt.mvi[v->ins & 3][2] * v->gx;   /* (movement: wider as it swells) */
-                                wr *= (1.0f - bwt.vrd * fm_maxf(wd - 1.0f, 0.0f)) * bwt.vb[v->ins & 3][1];   /* (wider: slower) */
+                                wd *= fm_clampf(1.0f + bwt.mv * bwt.mvi[v->ins & 3][2] * v->gx, 0.5f, 1.8f);   /* (movement:
+                                                     * wider as it swells) */
+                                wr *= bwt.vb[v->ins & 3][1] / (1.0f + bwt.vrd * fm_maxf(wd - 1.0f, 0.0f));   /* (wider:
+                                                     * slower, never still) */
                                 wd *= bwt.vb[v->ins & 3][0] * (1.0f - bwt.vb[v->ins & 3][2] * pv.F);
                             }
                             v->vph += pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f)) * dm;
@@ -5217,7 +5219,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             float vs = fm_sin_turns(v->vph);
                             if (bwt.vtop > 0.0f && wd > 1.0f) {   /* (deeper: reaching further above the note than
                                                                     * below it, its middle where it was) */
-                                const float h = fm_minf(bwt.vtop * (wd - 1.0f), 0.8f);
+                                const float h = fm_minf(bwt.vtop * (wd - 1.0f), 0.45f);   /* (under 0.5: one way up, one down) */
                                 vs += h * (vs * vs - 0.5f);
                             }
                             c += kv * wd * (bwt.vibx * pv.vib) * (1.0f + bwt.vibh * fm_clampf((v->note - 67.0f) * (1.0f / 12.0f), 0.0f, 1.0f)) * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * vs;
