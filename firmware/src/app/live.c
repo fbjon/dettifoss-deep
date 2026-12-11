@@ -1505,15 +1505,10 @@ static void live_expr_cc(int v)                /* MIDI CC 1 or 11, 0..127: 64 th
 }
 /* THE PLAYER'S SETTINGS (the project's pl): taken up at the start, kept as they change (each frame: whatever moved
  * them), saved with the project */
-static void live_restore(void)
+static void live_apply(void)                   /* the settings as the project has them, taken up */
 {
     const int c = proj.pl.height;
     int k;
-    if (!song_ok()) {                          /* (none saved: the demo's, saved once changed) */
-        pg_demo();
-        song_as_saved();
-    }
-    lv.page = KP_PLAY;                         /* (the start: on PLAY) */
     lv.snap = proj.pl.snap > 100 ? 100 : proj.pl.snap;
     lv.dip = proj.pl.dip > 100 ? 100 : proj.pl.dip;
     dr_chord_dip(lv.dip);
@@ -1550,6 +1545,15 @@ static void live_restore(void)
         dr_expr(k, lv.ex[k]);
     }
     lv.etg = proj.pl.etg < LV_EX_N ? proj.pl.etg : (uint8_t)LV_EX_BG;
+}
+static void live_restore(void)
+{
+    if (!song_ok()) {                          /* (none saved: the demo's, saved once changed) */
+        pg_demo();
+        song_as_saved();
+    }
+    lv.page = KP_PLAY;                         /* (the start: on PLAY) */
+    live_apply();
 }
 static void live_keep(void)
 {

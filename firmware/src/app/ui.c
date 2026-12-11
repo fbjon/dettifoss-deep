@@ -2974,6 +2974,113 @@ static void draw_splash(uint32_t t0)
 #include "look.c"                             /* 0.3's new look: every page, the header, the key map */
 #include "live.c"                             /* the Live page: chords on the keys */
 
+/* ------------------------------------------------------------ settings --- */
+/* Every setting by number, for a page on the computer (main_fm1.c's SysEx 0x6C, web/fm1-sound.html): the sound's
+ * parameters (dr_param_info), then the Live pages' (the project's pl). Each is a whole number in its range, set as a
+ * knob sets it and saved with the project; a parameter's default is the Preset's last chosen on the Live page. */
+#include <stddef.h>
+typedef struct {
+    const char *name;
+    uint8_t at, sgn;                           /* its byte in player_t, signed */
+    int16_t lo, hi, def;                       /* (the defaults: project.c's player_defaults) */
+} pset_t;
+#define PSET(n, f, s, lo, hi, def) {n, (uint8_t)offsetof(player_t, f), s, lo, hi, def}
+static const pset_t PSET_T[] = {
+    PSET("Snap", snap, 0, 0, 100, 50), PSET("Dip", dip, 0, 0, 100, 0), PSET("Keys", mode, 0, 0, LV_NMODE - 1, 0),
+    PSET("Way", hold, 0, 0, 1, 0), PSET("Height", height, 1, LV_H_LO, LV_H_HI, 72),
+    PSET("Spread", spread, 1, 0, LV_S_HI, 12), PSET("Chord oct", oct, 1, -1, 1, 0), PSET("Lead oct", loct, 1, -1, 1, 0),
+    PSET("Arp tempo", abpm, 0, DR_ARP_BPM_MIN, DR_ARP_BPM_MAX, 90), PSET("Arp div", adiv, 0, 0, DR_ARP_NDIV - 1, 1),
+    PSET("Arp pattern", apat, 0, 0, DR_ARP_NPAT - 1, 0), PSET("Arp length", alen, 0, 0, 100, 40),
+    PSET("Lead sound", lsnd, 0, 0, DR_LEAD_KINDS, 0), PSET("Lead glide", lglide, 0, 0, LV_GLIDE_HI, 7),
+    PSET("Lead vibrato", lvib, 0, 0, 200, 100), PSET("Lead press", lpress, 0, 0, 200, 100),
+    PSET("Mix drones", mix[0], 1, -LV_MIX_OFF, 6, 0), PSET("Mix pad", mix[1], 1, -LV_MIX_OFF, 6, 0),
+    PSET("Mix lead", mix[2], 1, -LV_MIX_OFF, 6, 0), PSET("Mix arp", mix[3], 1, -LV_MIX_OFF, 6, 0),
+    PSET("Expression", ex[0], 1, -100, 100, 0), PSET("Expr lead", ex[1], 1, -100, 100, 0),
+    PSET("Expr aim", etg, 0, 0, LV_EX_N - 1, 0),
+};
+#define NPSET ((int)(sizeof PSET_T / sizeof PSET_T[0]))
+_Static_assert(DR_NPARAMS + NPSET <= 255, "a setting's number in one byte (main_fm1.c's 0x6C)");
+
+int ui_setting_n(void) { return DR_NPARAMS + NPSET; }
+int ui_setting_preset(void) { return lv.preset; }
+int ui_setting_info(int i, const char **name, int *lo, int *hi, int *def)   /* 0 parameter, 1 the Live pages', -1 none */
+{
+    if (i >= 0 && i < DR_NPARAMS) {
+        const dr_param_t *d = dr_param_info(i);
+        *name = d->name;
+        *lo = d->lo;
+        *hi = d->hi;
+        *def = lv.preset < NPRESETS ? preset_value(lv.preset, i) : d->def;
+        return 0;
+    }
+    if (i < DR_NPARAMS || i >= DR_NPARAMS + NPSET)
+        return -1;
+    i -= DR_NPARAMS;
+    *name = PSET_T[i].name;
+    *lo = PSET_T[i].lo;
+    *hi = PSET_T[i].hi;
+    *def = PSET_T[i].def;
+    return 1;
+}
+int ui_setting_get(int i)
+{
+    const uint8_t *b = (const uint8_t *)&proj.pl;
+    if (i >= 0 && i < DR_NPARAMS)
+        return proj.par[i];
+    if (i < DR_NPARAMS || i >= DR_NPARAMS + NPSET)
+        return 0;
+    i -= DR_NPARAMS;
+    return PSET_T[i].sgn ? (int)(int8_t)b[PSET_T[i].at] : (int)b[PSET_T[i].at];
+}
+void ui_setting_set(int i, int v)
+{
+    if (i >= 0 && i < DR_NPARAMS) {
+        param_set(i, v);
+        return;
+    }
+    if (i < DR_NPARAMS || i >= DR_NPARAMS + NPSET)
+        return;
+    i -= DR_NPARAMS;
+    v = v < PSET_T[i].lo ? PSET_T[i].lo : v > PSET_T[i].hi ? PSET_T[i].hi : v;
+    ((uint8_t *)&proj.pl)[PSET_T[i].at] = (uint8_t)v;
+    live_apply();
+    mark_dirty();
+}
+void ui_setting_text(int i, int v, char *b)   /* as the screen says it (20 bytes) */
+{
+    static const char *const KEYS[LV_NMODE] = {"P", "Q", "R"}, *const NOTE[12] = {"C", "C#", "D", "D#", "E", "F",
+                                                                                     "F#", "G", "G#", "A", "A#", "B"};
+    const char *t = 0;
+    char *q = b;
+    if (i >= 0 && i < DR_NPARAMS) {
+        dr_param_text(i, v, b);
+        return;
+    }
+    switch (i - DR_NPARAMS) {
+    case 2: t = KEYS[v % LV_NMODE]; break;
+    case 3: t = v ? "HOLD" : "REST"; break;
+    case 4: scopy(b, NOTE[v % 12]); itoa_u((uint32_t)(v / 12 - 1), lv_end(b)); return;
+    case 9: t = ARP_DIV_NAME[v % DR_ARP_NDIV]; break;
+    case 10: scopy(b, ARP_KIND_NAME[v / DR_ARP_NOCT % DR_ARP_NKIND]); scat(b, ARP_OCT_NAME[v % DR_ARP_NOCT]); return;
+    case 12: t = v ? LEAD_NAME[(v - 1) % DR_LEAD_KINDS] : "Preset's"; break;
+    case 16: case 17: case 18: case 19:
+        if (v <= -LV_MIX_OFF)
+            t = "off";
+        break;
+    case 22: t = LV_EX_NAME[v % LV_EX_N]; break;
+    default: break;
+    }
+    if (t) {
+        scopy(b, t);
+        return;
+    }
+    if (v < 0) {
+        *q++ = '-';
+        v = -v;
+    }
+    itoa_u((uint32_t)v, q);
+}
+
 /* ------------------------------------------------------ screen reader --- */
 /* The screen as text for a screen reader on the computer (announce.c, Charles Vestal's fm1-reader; issue #87): a page
  * once it settles, with its knobs; a knob's value as it turns; the banners as they show; PLAY and stop; the sound

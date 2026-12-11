@@ -225,6 +225,15 @@ static void changes_build(int16_t *d, const int16_t *c, int max)   /* the defaul
         d[c[k]] = c[k + 1];
 }
 
+int preset_value(int n, int p)             /* Preset n's parameter p, without building it */
+{
+    int k;
+    for (k = 0; k < PRESET_N && PRESET_CHANGES[n][k] >= 0; k += 2)
+        if (PRESET_CHANGES[n][k] == p)
+            return PRESET_CHANGES[n][k + 1];
+    return dr_param_info(p)->def;
+}
+
 static const int16_t *preset_get(int n)
 {
     if (n != preset_n) {

@@ -1,0 +1,510 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM-1 sound</title>
+<style>
+  :root { --bg: #f4f3ef; --fg: #1c1c1f; --dim: #6a6a72; --card: #ffffff; --line: #d9d7d0; --hi: #1f7a4a; --bad: #b3261e;
+          --ed: #fff1c2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --fg: #ececf0; --dim: #9a9aa4; --card: #202024; --line: #34343a; --hi: #6fd69a; --bad: #ff8a80;
+            --ed: #4a3f12; }
+  }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 4px 0; }
+  h2 { font-size: 15px; margin: 18px 0 4px; font-weight: 600; color: var(--dim); max-width: 760px; }
+  p { margin: 6px 0; color: var(--dim); max-width: 720px; }
+  button { font: inherit; font-weight: 600; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line);
+           background: var(--fg); color: var(--bg); cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.light { background: var(--card); color: var(--fg); padding: 8px 12px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0 4px; }
+  .bar input[type=search] { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+                            background: var(--card); color: var(--fg); min-width: 14em; }
+  #status { min-height: 1.4em; }
+  #status.bad { color: var(--bad); }
+  #status.ok { color: var(--hi); }
+  .row { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 4px 12px; padding: 8px 0;
+         border-top: 1px solid var(--line); }
+  .row .name { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; padding-top: 4px; }
+  .row .desc { color: var(--dim); font-size: 13px; margin-top: 2px; }
+  .row button.light { padding: 2px 8px; font-size: 12px; margin: 2px 0 0 6px; }
+  .row .name button.light { margin-left: 0; }
+  table { border-collapse: collapse; }
+  td, th { padding: 1px 3px; font-size: 12px; font-weight: normal; color: var(--dim); text-align: right; }
+  th.sub { text-align: left; padding-top: 6px; }
+  input.v { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; width: 6.5em; padding: 3px 5px;
+            border-radius: 5px; border: 1px solid var(--line); background: var(--card); color: var(--fg); text-align: right; }
+  input.v.changed { background: var(--ed); }
+  input.v.bad { border-color: var(--bad); }
+  .hidden { display: none; }
+  .srow { display: grid; grid-template-columns: 10em 7em 9em minmax(0, 1fr); gap: 2px 10px; align-items: baseline;
+          padding: 3px 0; border-top: 1px solid var(--line); }
+  .srow .name { font-size: 13px; font-weight: 600; }
+  .srow .name small { display: block; font-weight: normal; color: var(--dim); font: 11px ui-monospace, monospace; }
+  .srow .txt { font-size: 13px; }
+  .srow .desc { color: var(--dim); font-size: 12px; }
+  #log { color: var(--dim); font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FM-1 sound</h1>
+  <p>Every setting of the sound, and every constant the Bowed pad was tuned with, read from the FM-1 and changed on it
+     while it plays. A value that differs from its default is marked (a setting's default: the Preset last chosen on
+     the Live page; the Live pages' own, as at the start). The FM-1 saves the changes with the song when it is stopped
+     and left alone a few seconds, or with SAVE held. In a setting's box, the up and down arrows step it (with Shift,
+     by 10). The files are lines of a host simulator script (<code>.omni</code>). Use Chrome, opened from this file or
+     http://localhost, and allow MIDI with SysEx when asked.</p>
+  <div class="bar">
+    <button id="go">Connect and read</button>
+    <button id="reread" class="light" disabled>Read again</button>
+    <button id="defaults" class="light" disabled>Bowed table to defaults</button>
+    <button id="save" class="light" disabled>Save to a file</button>
+    <button id="changes" class="light" disabled>Copy the changes</button>
+    <button id="load" class="light" disabled>Load a file…</button>
+    <input type="file" id="file" accept=".omni,.txt,text/plain" class="hidden">
+    <input type="search" id="find" placeholder="Find (name or words)">
+  </div>
+  <p id="status"></p>
+  <p id="preset"></p>
+  <div id="set"></div>
+  <h1 id="bowedh" class="hidden" style="margin-top: 28px">The Bowed table</h1>
+  <div id="tab"></div>
+  <pre id="log"></pre>
+</main>
+<script>
+"use strict";
+const PORT_RE = /fm-1|felucca|ota|composite|sinco|usb-midi/i;   /* (as tools/fm1_install.py: never probe other gear) */
+const CMD = 0x6B;   /* main_fm1.c bowed_cmd: [0 key] its name, [1|2 key k] values|defaults, [3 key k c floats] set, [4] defaults */
+const SET = 0x6C;   /* main_fm1.c settings_cmd: [0 i] its kind, range, default, name; [1 i] its value, text; [2 i v] set; [3] the Preset */
+const LIVE_DOC = {   /* the Live pages' (app.h's player_t) */
+  "Snap": "how a chord change moves: 0..33 a wash, 34..66 legato, 67..100 a pad's new attack",
+  "Dip": "the drones' level at the middle of a change's glide, 100 - this % (SEL + Snap)",
+  "Keys": "the chords' keys: P root + modifiers, Q root or bass + shape, R the whole keyboard",
+  "Way": "the progression's way: REST or HOLD",
+  "Height": "the chords' top note (Q and R)", "Spread": "the chords' spread, semitones (Q and R)",
+  "Chord oct": "the chords' octave", "Lead oct": "the lead's octave",
+  "Arp tempo": "BPM", "Arp div": "steps a beat", "Arp pattern": "its kind and octaves", "Arp length": "its notes' length, %",
+  "Lead sound": "the Preset's, or Swell, Glass, Reed", "Lead glide": "10 ms", "Lead vibrato": "%", "Lead press": "the keys' pressure on it, %",
+  "Mix drones": "dB over their own (-31 off)", "Mix pad": "dB", "Mix lead": "dB", "Mix arp": "dB",
+  "Expression": "ALGORITHM: the background's expression", "Expr lead": "the lead's", "Expr aim": "what ALGORITHM moves",
+};
+/* SOUND_DOC: tools/sound_doc.py writes these */
+const DOC = [["hc0","a light bow's corner: harmonics it keeps at the least",""],["bx","the slip's width in the waveform, x",""],["bxf","a heavy bow's slip, wider by this at fff",""],["hc3","how much a heavy bow's corner grows",""],["kc_max","the bow's corner at the most (a one-pole's coefficient)",""],["acc","a note from E4 up: how often a player plays it accented (louder, dead on, no vibrato)",""],["slur","a legato change slurred, not turned: share at pp (+0.1 at fff)",""],["slur_t","... the finger's change, s (to twice)",""],["same","up the neck, a step slid on the same finger: lower strings",""],["same_top","... the top string",""],["ct0","... a change's turn after the key, s (x 0.4 at fff .. 1.4 at pp)",""],["ctd","... its dip's depth, x",""],["inton","a new note's first pitch, up to this many cents off",""],["intt","... set right over this (s)",""],["ownatt","the bow's own attack, not Snap's, when loud",""],["grip","the bow's bite at a stroke's start",""],["stag","the players' come-down apart, x",""],["hit","a loud stroke's hit, x level at its height",""],["hitt","... its fall (s)",""],["odx","how far the players come into tune as they draw together, x",""],["detx","the players' spread in tune about their section's middle, x",""],["drx","their drift, x",""],["ji","just intonation, 0..1",""],["rux","a turn's irregular slipping, x",""],["bite","a heavy bow's scratch in the slips (past 0.8)",""],["jith","the slips' jitter up high: x (1 + this) by G5",""],["vibh","the vibrato up high: x (1 + this) by G5",""],["run","the rosin's noise in irregular slips, x (1 + this)",""],["gltop","a glide's top: none from this note up (MIDI)",""],["lv0","a player's level at the lightest bow, of its loudest",""],["jim","just intonation drifted toward: thirds (and sixths) to the bass and the fifths over them, not every tone, over jitau s",""],["jitau","... over this (s)",""],["ctf","a change's turn: how much lighter the bow's tone, x",""],["a0q","the violins' and violas' A0 peak's Q, x",""],["k0in","a player coming in: how far from in tune (1: the most)",""],["von","its vibrato's delay, x",""],["vonf","... shorter by this much when loud",""],["vramp","... and its rise (s)",""],["drmin","the players' drift kept at least this as they tune in",""],["klmin","how close in tune a section draws (1: not at all)",""],["ppnz","the bow's noise up when quiet, x (1 + this (1 - F)^2)",""],["att0","the attack at fff (s)",""],["gh","the note left, still heard at a change: its level, x",""],["ghh","... held up to (s, x 1.3 - F)",""],["ght","... then fading (tau, s)",""],["gn0","... the new note's level as it starts, rising",""],["gnt","... over (s, x 1.3 - F, x 0.5 .. 1.5)",""],["jitlo","the slips' jitter grows from this note (MIDI) to G5",""],["ghlo","the note left: none from this note down, full 7 over",""],["landw","the players' spread in time at a change, x",""],["fallx","the bodies' fall, x",""],["b1f","the violins' B1 peak's frequency, x",""],["b1q","... its Q, x",""],["hillf","... the bridge hill's frequency, x",""],["a0x","... the A0 peak's dB, x",""],["b1x","... the B1 peak's dB, x",""],["hillx","... the bridge hill's dB, x",""],["bwand","each player's bow place wandering on its own, 2-5 Hz",""],["vhzx","the players' vibrato rate, x the pad's",""],["vibx","... its depth, x the pad's",""],["jit","the slips' jitter, cents",""],["apg","the bodies' diffusion: its allpasses' gain",""],["apx","... their times, x (read as the pad starts)",""],["vb","","each instrument's vibrato (violins, violas, celli, basses): its depth x, its rate x, its depth's fall toward fff (x 1 - this F), its players' drift x, its rate and width's wander"],["vs","the vibrato rates' spread across players","each instrument's vibrato (violins, violas, celli, basses): its depth x, its rate x, its depth's fall toward fff (x 1 - this F), its players' drift x, its rate and width's wander"],["vd","each instrument's players' detune, x",""],["lonz","","the low sections' noise (celli, basses): the rosin even across the dynamics (x the light bow's base level; < 0: as the others, more as the bow lightens), its air x"],["loair","","the low sections' noise (celli, basses): the rosin even across the dynamics (x the light bow's base level; < 0: as the others, more as the bow lightens), its air x"],["secg","","each section's level, x: halfway to Muse's balance"],["sw","","each body's width (pvs_body)"],["eq","","each body's own EQ, quiet (eq) and loud (eql, mixed by force: pvx_mix): up to PVX_N filters (type 0 off, 1 peak, 2 low shelf, 3 high shelf; Hz, dB, Q)"],["eql","","each body's own EQ, quiet (eq) and loud (eql, mixed by force: pvx_mix): up to PVX_N filters (type 0 off, 1 peak, 2 low shelf, 3 high shelf; Hz, dB, Q)"],["pl_lo","","PLAYERS (MOTION, when the pad is Bowed: -100 a tight unison .. 100 a loose section): each of klmin, detx, drx, k0in, inton, vs, landw and stag moves from its value above toward its value at -100 (pl_lo) or at 100 (pl_hi)"],["pl_hi","","PLAYERS (MOTION, when the pad is Bowed: -100 a tight unison .. 100 a loose section): each of klmin, detx, drx, k0in, inton, vs, landw and stag moves from its value above toward its value at -100 (pl_lo) or at 100 (pl_hi)"]];
+const PDOC = [["I PITCH","cents over MIDI note 0: -2400 (2 Hz) .. 9135 (1.6 kHz); 2068 27 Hz, 4500 A2, 5700 A3","Drone I"],["I WAVE","X-WAVE, 0..100: 0 sine, 33 triangle, 67 saw, 100 square, blended in between","Drone I"],["I WIDTH","the square's pulse width: 0 even (50 %) .. 100 narrow (5 %)","Drone I"],["I INTERVAL","the partner's interval: an index into DR_IV_SEMI (each tempered, then just, pure)","Drone I"],["I DETUNE","the partner's detune, 0..100 = 0..30 cents","Drone I"],["I MIX","OSC MIX, 0..100: 0 the oscillators alone .. 100 the sub alone (a crossfade)","Drone I"],["I SUBOCT","the sub: 1 an octave below, 2 two, 3 a third of the pitch, 4 a fifth (subharmonics), 5 three octaves, 6 four (v0.3: these two go under 20 Hz and click, the others stay over it)","Drone I"],["I CUTOFF","0..1000 = 20 Hz .. 18 kHz, exponential (a knob's detent: 10; with SEL held: 1)","Drone I"],["I RESO","0..1000; self-oscillates near the top (a detent: 10; with SEL held: 1)","Drone I"],["I MODE","LP, BP, HP","Drone I"],["I DRIVE","0..100: into the filter, soft saturation","Drone I"],["I LEVEL","the drone's level","Drone I"],["I PARTNER","the partner oscillator on (1) / off (0): a switch","Drone I"],["I OLFO","the oscillator's LFO tap: DR_LFO_OFF, _I, _II, _BOTH (a switch)","Drone I"],["I OLFO_DEPTH","-100..100: up to +-24 semitones (pitch) or the whole X-WAVE range at 100; 0 none","Drone I"],["I OLFO_DEST","what the oscillator's LFO moves: DR_TO_PITCH, DR_TO_XWAVE (a switch)","Drone I"],["I FLFO","the filter's LFO tap: DR_LFO_OFF, _I, _II, _BOTH (a switch)","Drone I"],["I FLFO_DEPTH","-100..100: up to +-5 octaves of cutoff, or the whole resonance range at 100; 0 none","Drone I"],["I FLFO_DEST","what the filter's LFO moves: DR_TO_CUTOFF, DR_TO_RESO (a switch)","Drone I"],["I NOISE","NOISE, 0..100: its level, added to the oscillators (they stay as they are); 100 is level with a saw, 50 about -7 dB, 25 -12","Drone I"],["I NCOLOR","the noise's COLOUR, 0..100: white .. pink (-3 dB/oct), a blend (v0.2; it was 0 / 1)","Drone I"],["II PITCH","cents over MIDI note 0: -2400 (2 Hz) .. 9135 (1.6 kHz); 2068 27 Hz, 4500 A2, 5700 A3","Drone II"],["II WAVE","X-WAVE, 0..100: 0 sine, 33 triangle, 67 saw, 100 square, blended in between","Drone II"],["II WIDTH","the square's pulse width: 0 even (50 %) .. 100 narrow (5 %)","Drone II"],["II INTERVAL","the partner's interval: an index into DR_IV_SEMI (each tempered, then just, pure)","Drone II"],["II DETUNE","the partner's detune, 0..100 = 0..30 cents","Drone II"],["II MIX","OSC MIX, 0..100: 0 the oscillators alone .. 100 the sub alone (a crossfade)","Drone II"],["II SUBOCT","the sub: 1 an octave below, 2 two, 3 a third of the pitch, 4 a fifth (subharmonics), 5 three octaves, 6 four (v0.3: these two go under 20 Hz and click, the others stay over it)","Drone II"],["II CUTOFF","0..1000 = 20 Hz .. 18 kHz, exponential (a knob's detent: 10; with SEL held: 1)","Drone II"],["II RESO","0..1000; self-oscillates near the top (a detent: 10; with SEL held: 1)","Drone II"],["II MODE","LP, BP, HP","Drone II"],["II DRIVE","0..100: into the filter, soft saturation","Drone II"],["II LEVEL","the drone's level","Drone II"],["II PARTNER","the partner oscillator on (1) / off (0): a switch","Drone II"],["II OLFO","the oscillator's LFO tap: DR_LFO_OFF, _I, _II, _BOTH (a switch)","Drone II"],["II OLFO_DEPTH","-100..100: up to +-24 semitones (pitch) or the whole X-WAVE range at 100; 0 none","Drone II"],["II OLFO_DEST","what the oscillator's LFO moves: DR_TO_PITCH, DR_TO_XWAVE (a switch)","Drone II"],["II FLFO","the filter's LFO tap: DR_LFO_OFF, _I, _II, _BOTH (a switch)","Drone II"],["II FLFO_DEPTH","-100..100: up to +-5 octaves of cutoff, or the whole resonance range at 100; 0 none","Drone II"],["II FLFO_DEST","what the filter's LFO moves: DR_TO_CUTOFF, DR_TO_RESO (a switch)","Drone II"],["II NOISE","NOISE, 0..100: its level, added to the oscillators (they stay as they are); 100 is level with a saw, 50 about -7 dB, 25 -12","Drone II"],["II NCOLOR","the noise's COLOUR, 0..100: white .. pink (-3 dB/oct), a blend (v0.2; it was 0 / 1)","Drone II"],["XMOD","CROSS-MOD: 0 off, 1 drone I moves drone II's cutoff, 2 (v0.3) cross-FM: each drone's sound moves the other's pitch, 3 (v0.3) Snarl: the finished sound moves both (DR_XMOD_*); X-mod amt the depth of each",""],["XMOD_AMT","0..100: how far drone I's sound moves drone II's cutoff",""],["SYNC","drone II's oscillator hard-synced to drone I's (1) / free (0): a switch",""],["PLINK","drone II's pitch linked to drone I's (1) / its own (0): a switch",""],["PLINK_OFF","linked: drone II's pitch = drone I's + this, in cents (-2400..2400)",""],["LFO_RATE","0..152: a cycle in 100 - v s to v 90 (10 s), then 0.1 700^((v - 90) / 62) Hz to 70 Hz",""],["LFO_W1","Wave I: 0 off, 1..10 (DR_LFO_W1_NAME) (a switch)",""],["LFO_W2","Wave II: 0 off, 1..10 (DR_LFO_W2_NAME) (a switch)",""],["GLIDE","0..100 = 0 .. 10 s to reach a new pitch (quadratic); 0 by default: a pitch knob answers at once",""],["FADE","0..100 = 0.05 .. 60 s (a cube: 1 s at 25), the PLAY fade and the drone fades",""],["DRIFT","0..100: DRIFT, the drones never quite still: pitch (+-8 cents), and slow random wanders of each drone's cutoff, X-WAVE, level and detune",""],["WIDTH","stereo: 0 mono .. 100 drone I left, drone II right",""],["TUNE","A's pitch in tenths of a Hz from 440: -130..130 = 427.0 .. 453.0 Hz (v0.3, Evan 2026-11-01; cents, -50..50, before PROJ_FORMAT 41)",""],["PULSE","the PULSE on (1) / off (0): both drones chopped in time (a switch)",""],["PULSE_RATE","0..100 = 0.03 .. 16 pulses a second, exponential (a 33 s breath .. a buzz)",""],["PULSE_DEPTH","0..100: how far the level drops between pulses",""],["PULSE_SHAPE","-100..100: 0 a smooth swell; up to 100 a ramp, rising slowly and falling quickly (a user's ask, 2026-10-25); down to -100 firmer, a hard gate at the bottom (the other way round before PROJ_FORMAT 38)",""],["PULSE_SWING","0..50: every other pulse longer (50: 3 to 1)",""],["DLY_TIME","the DELAY: 70 ms (450/70)^(v/100): 0..100 70 .. 450 ms as since 0.1, on to DR_DLY_TMAX, 1.46 s (2026-10-25: the line at half rate)",""],["DLY_REPEATS","0..100: its feedback; past ~85 it runs away (held by a soft clip)",""],["DLY_MIX","0..100: dry .. wet",""],["REV_MIX","the REVERB: 0..100, dry .. wet",""],["REV_TYPE","Room, Hall, Cathedral, Chorus hall (DR_REV_NAME)",""],["DLY_LFO","the delay time's LFO tap: DR_LFO_I, _II, _BOTH (a switch)",""],["DLY_LFO_DEPTH","-100..100: up to +-25 % of the time; 0 none",""],["LFO_LOCK","the LFO restarts at each Pulse bar (two beats) while the pulse runs (1) / runs free (0) (a switch)",""],["LFO_RMOD","-100..100: the LFO's own wave moving its rate, up to +-3 octaves (linear); 0 none",""],["LFO_RMOD_SRC","which wave moves it: DR_LFO_I, _II, _BOTH",""],["MORPH","0..100 = 0.02 .. 30 s (x^2.5: 1 s at 25): how long a switch (a button or key) takes to move the sound to its new setting: OCT, filter mode, pulse, partner, sub, the links, the LFO routes",""],["SCENE_T","0..100 = 0.1 s .. 5 min (x^4: 1 s at 23): a scene's morph (the white keys)",""],["II_OUT","the drones faded out on their own, a sound's: bit 0 drone II (SEL + PLAY; P12 Clean: one oscillator), bit 1 drone I (0.3.1, HOME + PLAY; DR_OUT). The same slot and format, so 0.3 reads a 0.3.1 save; was Tuning until 30, 0 since",""],["SPEAKER","0..100: a low cut for a small speaker, 0 off (headphones) .. 240 Hz",""],["PLOCK","the pitches locked (1): the pitch knobs do nothing (a switch)",""],["MOVE","MOVEMENT, 0..100 = every LFO depth x 0 .. x 2 (50: as set)",""],["FEEDBACK","0..100: the finished sound (after the effects) fed back into both drones' filters through their drive: thicker, then howling, held by the clip",""],["CHAR","CHARACTER, 0..100: clean .. vintage oscillators (softer edges, a bent saw, even harmonics, pitch jitter, the drones a little apart, noise)",""],["WANDER","WANDER, 0..100: drone II plays a slow random melody, jumping between the notes of a scale on drone I (P_WSCALE), up to an octave away; how often: 25-30 s apart at 1 .. 0.5-2 s at 100 (GLO's Glide glides it); 0 still (Pitch)","THE MACROS (v0.2): offsets on top of the sound (drone.c MACRO_MV), the sound's own values untouched. These four were the set macros (Bloom, Weight, Tide, Tear) until 2026-10-18"],["AGE","AGE, 0..100: the sound worn, like an old tape: darker, a slow wow, hiss, more character; it wears in (and out) slowly (Life)","THE MACROS (v0.2): offsets on top of the sound (drone.c MACRO_MV), the sound's own values untouched. These four were the set macros (Bloom, Weight, Tide, Tear) until 2026-10-18"],["SHIFT_MOVE","Shift's move in cents, 0..1400 = a fifth down .. none (700) .. a fifth up (a detent 10, with SEL held 1)","THE MACROS (v0.2): offsets on top of the sound (drone.c MACRO_MV), the sound's own values untouched. These four were the set macros (Bloom, Weight, Tide, Tear) until 2026-10-18"],["WSCALE","Wander's scale (DR_WSCALE_NAME), 0 minor pentatonic (Moves)","THE MACROS (v0.2): offsets on top of the sound (drone.c MACRO_MV), the sound's own values untouched. These four were the set macros (Bloom, Weight, Tide, Tear) until 2026-10-18"],["PAD_ATT","how long a pad's change comes in","THE PAD'S ENVELOPE (PROJ_FORMAT 46, in the slots of the gesture keys' old depths): -100..100, 0 as Snap sets it; each step of 50 doubles or halves the time (a quarter .. four times)"],["PAD_REL","... and the old notes let go (a rest too)","THE PAD'S ENVELOPE (PROJ_FORMAT 46, in the slots of the gesture keys' old depths): -100..100, 0 as Snap sets it; each step of 50 doubles or halves the time (a quarter .. four times)"],["PAD_GLIDE","... and a wash or legato slides to the new notes","THE PAD'S ENVELOPE (PROJ_FORMAT 46, in the slots of the gesture keys' old depths): -100..100, 0 as Snap sets it; each step of 50 doubles or halves the time (a quarter .. four times)"],["LEAD_ATT","the lead's attack, as the pad's times: x0.25 .. x4 its Sound's (PROJ_FORMAT 48; G5's old depth's slot)","THE PAD'S ENVELOPE (PROJ_FORMAT 46, in the slots of the gesture keys' old depths): -100..100, 0 as Snap sets it; each step of 50 doubles or halves the time (a quarter .. four times)"],["DARK","DARK-BRIGHT: the filters closed (down to 2.5 octaves) or opened, the waves softer or brighter, the sub up toward dark (made up as Age is), the reverb's tail darker or open; past +30 a high-pass thins the drones (the sound's character only: the notes stay)","THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys' times, unused since 2026-10-18, so a sound takes no more room)"],["THICK","THICKNESS: down, the voices go one by one (drone II's partner, drone II, drone I's partner) to the bass alone; up, the partners on, detuned, wider, a little drive","THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys' times, unused since 2026-10-18, so a sound takes no more room)"],["MOTION","MOTION: down, still (Movement, Drift, the Swell's depth to 0); up, Movement and Drift up, the filters breathing slowly","THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys' times, unused since 2026-10-18, so a sound takes no more room)"],["SPACE","SPACE: down, dry and close; up, the reverb and the delay open, longer","THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys' times, unused since 2026-10-18, so a sound takes no more room)"],["GL_0","the gesture keys D5-G5 latched at, 0..100 (0: not latched)","THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys' times, unused since 2026-10-18, so a sound takes no more room)"],["GL_1","the gesture keys D5-G5 latched at, 0..100 (0: not latched)","THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys' times, unused since 2026-10-18, so a sound takes no more room)"],["GL_2","the gesture keys D5-G5 latched at, 0..100 (0: not latched)","THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys' times, unused since 2026-10-18, so a sound takes no more room)"],["GL_3","the gesture keys D5-G5 latched at, 0..100 (0: not latched)","THE LIVE MACROS, -100..100, 0 the sound as set; offsets as the macros' (in the slots of the gesture keys' times, unused since 2026-10-18, so a sound takes no more room)"],["DLY_TYPE","the delay's type: Clean, Wide, Ping-pong, Tape, Grain, Self (DR_DLY_NAME)","THE EFFECTS (v0.2, ChoralRoot's design)"],["REV_LEN","the reverb's LENGTH: 0..99 = 0.3 .. 40 s (its decay time), 100 Inf (a freeze)","THE EFFECTS (v0.2, ChoralRoot's design)"],["REV_DAMP","0..100: how dark its tail gets, open .. ~600 Hz (out at Inf)","THE EFFECTS (v0.2, ChoralRoot's design)"],["PRESS_SENS","the keys' pressure sensitivity, 0..100 (50: as tuned; a room setting)","THE EFFECTS (v0.2, ChoralRoot's design)"],["DLY_DRIVE","DRIVE after the delay (v0.3, the Lyra-8's): 0..100, the drones and their repeats distorted together, before the reverb; the loudness held","THE EFFECTS (v0.2, ChoralRoot's design)"],["DLY_ROUTE","what goes into the reverb (v0.3, DR_ROUTE_NAME): 0 both, the drones and their echoes; 1 the echoes alone (the drones dry, the wash added); 2 the drones alone (the reverb beside the delay, the echoes dry)","THE EFFECTS (v0.2, ChoralRoot's design)"],["PULSE_DIV","the Swell's breath with a MIDI clock in (v0.3, step 3; DR_DIV_NAME): 0 32 bars .. 7 a quarter note; without a clock P_PULSE_RATE as before","THE EFFECTS (v0.2, ChoralRoot's design)"],["LFO_DIV","... the LFO's cycle (DR_LDIV_NAME): 0 32 bars .. 9 a sixteenth (v0.3)","THE EFFECTS (v0.2, ChoralRoot's design)"],["DLY_NOTE","... the delay's time (DR_NOTE_NAME): 1/16 .. 1 bar (v0.3)","THE EFFECTS (v0.2, ChoralRoot's design)"],["SCENE_BARS","... the Scene time (DR_BARS_NAME): 1 .. 16 bars, landing on a bar line (a room setting, v0.3)","THE EFFECTS (v0.2, ChoralRoot's design)"],["GL_4","the pressure keys' gestures (G4-C5: Tick, Chord, Snarl, Stutter) latched at, 0..100 (0: not latched; v0.3)","THE EFFECTS (v0.2, ChoralRoot's design)"],["GL_5","the pressure keys' gestures (G4-C5: Tick, Chord, Snarl, Stutter) latched at, 0..100 (0: not latched; v0.3)","THE EFFECTS (v0.2, ChoralRoot's design)"],["GL_6","the pressure keys' gestures (G4-C5: Tick, Chord, Snarl, Stutter) latched at, 0..100 (0: not latched; v0.3)","THE EFFECTS (v0.2, ChoralRoot's design)"],["GL_7","the pressure keys' gestures (G4-C5: Tick, Chord, Snarl, Stutter) latched at, 0..100 (0: not latched; v0.3)","THE EFFECTS (v0.2, ChoralRoot's design)"],["SUBW_0","each drone's sub wave (DR_SUBW_NAME): Square (as before), Sine, Triangle, Saw, each as loud (RMS) as the square (v0.3, Evan 2026-10-28)","THE EFFECTS (v0.2, ChoralRoot's design)"],["SUBW_1","each drone's sub wave (DR_SUBW_NAME): Square (as before), Sine, Triangle, Saw, each as loud (RMS) as the square (v0.3, Evan 2026-10-28)","THE EFFECTS (v0.2, ChoralRoot's design)"],["TUNING","where a pitch knob lands when it stops (DR_TUNING_NAME, the UI's; v0.3, Evan 2026-10-30; a sound's since 2026-11-08, ledger 3): 0 12-tone .. the 22 shrutis","THE EFFECTS (v0.2, ChoralRoot's design)"],["CLK_SYNC","follow a MIDI clock (1, as since v0.3's step 3) or not (0: the clock ignored, its tempo forgotten); a room setting (v0.3, Evan 2026-11-01, ledger item 5)","THE EFFECTS (v0.2, ChoralRoot's design)"],["PAD_DLY","","THE PARTS' SENDS (PROJ_FORMAT 47): how much of the pad, the lead and the arp goes into the delay and into the reverb, 0..200 % of what the drones send (100, as before); their dry sound as the drones'"],["PAD_REV","","THE PARTS' SENDS (PROJ_FORMAT 47): how much of the pad, the lead and the arp goes into the delay and into the reverb, 0..200 % of what the drones send (100, as before); their dry sound as the drones'"],["LEAD_DLY","","THE PARTS' SENDS (PROJ_FORMAT 47): how much of the pad, the lead and the arp goes into the delay and into the reverb, 0..200 % of what the drones send (100, as before); their dry sound as the drones'"],["LEAD_REV","","THE PARTS' SENDS (PROJ_FORMAT 47): how much of the pad, the lead and the arp goes into the delay and into the reverb, 0..200 % of what the drones send (100, as before); their dry sound as the drones'"],["ARP_DLY","","THE PARTS' SENDS (PROJ_FORMAT 47): how much of the pad, the lead and the arp goes into the delay and into the reverb, 0..200 % of what the drones send (100, as before); their dry sound as the drones'"],["ARP_REV","","THE PARTS' SENDS (PROJ_FORMAT 47): how much of the pad, the lead and the arp goes into the delay and into the reverb, 0..200 % of what the drones send (100, as before); their dry sound as the drones'"],["LEAD_REL","the lead's release, x0.25 .. x4 its Sound's (-100..100, 0 its own)","THE LEAD'S AND THE ARP'S ENVELOPES (PROJ_FORMAT 48)"],["ARP_ATT","the arp's attack, 0..100: 3 ms (a pluck) .. 300 ms (each note swelling in)","THE LEAD'S AND THE ARP'S ENVELOPES (PROJ_FORMAT 48)"],["ARP_PLUCK","how far its filter opens as a note is plucked, 0..200 % (100: three octaves)","THE LEAD'S AND THE ARP'S ENVELOPES (PROJ_FORMAT 48)"],["PAD_VIB","","THE PARTS' LFOS (PROJ_FORMAT 49): the pad's players' vibrato (cents), its rate (0.1 Hz) and their drift (cents), -1 each its Sound's (its kind's); the LFO's depth on the pad's filter, 0..200 % of what MOTION sets; the lead's vibrato's rate (0.1 Hz, 5.2 Hz as before); the LFO on the lead's and the arp's filters, semitones (0 none)"],["PAD_VRATE","","THE PARTS' LFOS (PROJ_FORMAT 49): the pad's players' vibrato (cents), its rate (0.1 Hz) and their drift (cents), -1 each its Sound's (its kind's); the LFO's depth on the pad's filter, 0..200 % of what MOTION sets; the lead's vibrato's rate (0.1 Hz, 5.2 Hz as before); the LFO on the lead's and the arp's filters, semitones (0 none)"],["PAD_DRIFT","","THE PARTS' LFOS (PROJ_FORMAT 49): the pad's players' vibrato (cents), its rate (0.1 Hz) and their drift (cents), -1 each its Sound's (its kind's); the LFO's depth on the pad's filter, 0..200 % of what MOTION sets; the lead's vibrato's rate (0.1 Hz, 5.2 Hz as before); the LFO on the lead's and the arp's filters, semitones (0 none)"],["PAD_FLFO","","THE PARTS' LFOS (PROJ_FORMAT 49): the pad's players' vibrato (cents), its rate (0.1 Hz) and their drift (cents), -1 each its Sound's (its kind's); the LFO's depth on the pad's filter, 0..200 % of what MOTION sets; the lead's vibrato's rate (0.1 Hz, 5.2 Hz as before); the LFO on the lead's and the arp's filters, semitones (0 none)"],["LEAD_VRATE","","THE PARTS' LFOS (PROJ_FORMAT 49): the pad's players' vibrato (cents), its rate (0.1 Hz) and their drift (cents), -1 each its Sound's (its kind's); the LFO's depth on the pad's filter, 0..200 % of what MOTION sets; the lead's vibrato's rate (0.1 Hz, 5.2 Hz as before); the LFO on the lead's and the arp's filters, semitones (0 none)"],["LEAD_FLFO","","THE PARTS' LFOS (PROJ_FORMAT 49): the pad's players' vibrato (cents), its rate (0.1 Hz) and their drift (cents), -1 each its Sound's (its kind's); the LFO's depth on the pad's filter, 0..200 % of what MOTION sets; the lead's vibrato's rate (0.1 Hz, 5.2 Hz as before); the LFO on the lead's and the arp's filters, semitones (0 none)"],["ARP_FLFO","","THE PARTS' LFOS (PROJ_FORMAT 49): the pad's players' vibrato (cents), its rate (0.1 Hz) and their drift (cents), -1 each its Sound's (its kind's); the LFO's depth on the pad's filter, 0..200 % of what MOTION sets; the lead's vibrato's rate (0.1 Hz, 5.2 Hz as before); the LFO on the lead's and the arp's filters, semitones (0 none)"]];
+/* SOUND_DOC end */
+const INS = ["violins", "violas", "celli", "basses"], BODY = ["basses", "celli", "violins", "violas"];
+const PL = ["klmin", "detx", "drx", "k0in", "inton", "vs", "landw", "stag"];
+const EQ = { groups: BODY, rows: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => "filter " + i), cols: ["type", "Hz", "dB", "Q"] };
+const LABELS = {   /* how a table's values are laid out (bowed_tab.h) */
+  vb: { rows: INS, cols: ["depth", "rate", "fall", "drift", "wander"] },
+  vd: { cols: INS },
+  secg: { cols: ["celli", "violas", "violas", "violins", "violins 8va", "basses", "-", "-"] },
+  sw: { cols: BODY },
+  eq: EQ, eql: EQ,
+  pl_lo: { cols: PL }, pl_hi: { cols: PL },
+};
+
+function pack7(data) {
+  const out = []; let acc = 0, nb = 0;
+  for (const b of data) { acc |= b << nb; nb += 8; while (nb >= 7) { out.push(acc & 0x7F); acc >>= 7; nb -= 7; } }
+  if (nb) out.push(acc & 0x7F);
+  return out;
+}
+function unpack7(s) {
+  const out = []; let acc = 0, nb = 0;
+  for (const b of s) { acc |= (b & 0x7F) << nb; nb += 7; while (nb >= 8) { out.push(acc & 0xFF); acc >>= 8; nb -= 8; } }
+  return out;
+}
+function query(cmd, body) {
+  const sum = body.reduce((a, b) => a + b, 0);
+  return [0xF0, ...pack7([0x00, 0x59, cmd, body.length, 0, 0, ...body, ~sum & 0xFF]), 0xF7];
+}
+/* a reply: 00 59 cmd n 0 0, n bytes, their checksum */
+function parse(msg) {
+  if (msg.length < 3 || msg[0] !== 0xF0 || msg[msg.length - 1] !== 0xF7) return null;
+  const d = unpack7(msg.slice(1, -1));
+  if (d.length < 7 || d[0] !== 0x00 || d[1] !== 0x59) return null;
+  const n = d[3];
+  if (d.length < 7 + n) return null;
+  let sum = 0;
+  for (let i = 6; i < 6 + n; i++) sum += d[i];
+  if ((~sum & 0xFF) !== d[6 + n]) return null;
+  return { cmd: d[2], b: d.slice(6, 6 + n) };
+}
+function f32(bytes, at) { return new DataView(new Uint8Array(bytes.slice(at, at + 4)).buffer).getFloat32(0, true); }
+function bytes32(x) { const v = new DataView(new ArrayBuffer(4)); v.setFloat32(0, x, true); return [0, 1, 2, 3].map((i) => v.getUint8(i)); }
+/* a value as it reads back: the float's shortest decimal */
+function show(x) {
+  for (let p = 1; p <= 9; p++) { const s = Number(x.toPrecision(p)); if (Math.fround(s) === x) return String(s); }
+  return String(x);
+}
+/* a host script's lines: "setting I V", "bowed NAME[@K] V .." (or the table file's "NAME[@K] V .."); # a comment */
+function readFile(text) {
+  const sets = [], bowed = [];
+  let skipped = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.replace(/#.*/, "").trim();
+    if (!t) continue;
+    let w = t.split(/\s+/);
+    if (w[0] === "setting") {
+      const i = Number(w[1]), v = Number(w[2]);
+      if (!Number.isInteger(i) || !Number.isInteger(v)) throw new Error("not a setting: " + t.slice(0, 40));
+      sets.push({ i, v });
+      continue;
+    }
+    const bare = w[0] !== "bowed";
+    if (!bare) w = w.slice(1);
+    const m = /^([a-z]\w*)(?:@(\d+))?$/.exec(w[0] || "");
+    const v = w.slice(1).map(Number);
+    if (!m || !v.length || v.some((x) => !Number.isFinite(x))) { skipped++; continue; }   /* (a script's other lines) */
+    bowed.push({ name: m[1], k: m[2] ? Number(m[2]) : 0, v: v.map(Math.fround), bare });
+  }
+  return { sets, bowed, skipped };
+}
+/* runs of changed values as host lines: "name@k v .." */
+function changeLines(keys, from) {
+  const L = [];
+  for (const key of keys) {
+    const was = from(key);
+    for (let i = 0; i < key.len; i++) {
+      if (key.val[i] === was[i]) continue;
+      let j = i;
+      while (j < key.len && key.val[j] !== was[j]) j++;
+      L.push(`${key.name}${i ? "@" + i : ""} ${key.val.slice(i, j).map(show).join(" ")}`);
+      i = j;
+    }
+  }
+  return L;
+}
+const i16 = (b, at) => (b[at] | b[at + 1] << 8) << 16 >> 16;
+const cstr = (b) => { const e = b.indexOf(0); return String.fromCharCode(...(e < 0 ? b : b.slice(0, e))); };
+if (typeof module !== "undefined") module.exports = { pack7, unpack7, parse, query, f32, bytes32, show, readFile, changeLines, i16, cstr };
+
+if (typeof document !== "undefined") {
+  const $ = (id) => document.getElementById(id);
+  const say = (t, cls) => { $("status").textContent = t; $("status").className = cls || ""; };
+  const log = (t) => { $("log").textContent += t + "\n"; };
+  let out = null, waiter = null, busy = false, keys = [], sets = [];
+  const DOCS = new Map(DOC.map(([n, own, group]) => [n, { own, group }]));
+
+  function onMsg(ev) {
+    const r = parse(Array.from(ev.data));
+    if (r && waiter && waiter.want(r)) { const f = waiter.res; waiter = null; f(r.b); }
+  }
+  async function send(cmd, body, want, what) {
+    for (let i = 0; i < 3; i++) {   /* (the first query after the port opens is often lost) */
+      const got = new Promise((res) => { waiter = { res, want }; setTimeout(() => res(null), 1000); });
+      out.send(query(cmd, body));
+      const b = await got;
+      waiter = null;
+      if (b) return b;
+    }
+    throw new Error(`no reply from the FM-1 (a firmware without ${what}?)`);
+  }
+  const ask = (body) => send(CMD, body, (r) => r.cmd === CMD && r.b[0] === body[0] &&
+                             (body[0] === 4 || (r.b[1] === body[1] && (body[0] === 0 || r.b[2] === body[2]))), "the Bowed table");
+  const askSet = (body) => send(SET, body, (r) => r.cmd === SET && r.b[0] === (body[0] === 2 ? 1 : body[0]) &&
+                                (body[0] === 3 || r.b[1] === body[1]), "the settings");
+  async function connect() {
+    if (out) return;
+    if (!navigator.requestMIDIAccess) throw new Error("Web MIDI is not available here. Use Chrome, from this file or http://localhost.");
+    let access;
+    try { access = await navigator.requestMIDIAccess({ sysex: true }); }
+    catch (e) { throw new Error("MIDI permission was refused: " + e.message); }
+    const ins = [...access.inputs.values()], outs = [...access.outputs.values()];
+    const fmIns = ins.filter((p) => PORT_RE.test(p.name || ""));
+    out = outs.find((p) => PORT_RE.test(p.name || "")) || null;
+    if (!out || !fmIns.length) { out = null; throw new Error("No FM-1 found. Check the cable and that the FM-1 is on."); }
+    for (const p of fmIns) p.onmidimessage = onMsg;
+    log("using " + out.name);
+  }
+
+  /* ---- the settings ---- */
+  async function readSettings() {
+    const first = await askSet([0, 0]), n = first[2], ss = [];
+    for (let i = 0; i < n; i++) {
+      const b = i ? await askSet([0, i]) : first;
+      const v = await askSet([1, i]);
+      const pd = b[3] === 0 ? PDOC[i] : null;
+      ss.push({ i, live: b[3] === 1, name: cstr(b.slice(10)), lo: i16(b, 4), hi: i16(b, 6), def: i16(b, 8),
+                val: i16(v, 2), text: cstr(v.slice(4)), id: pd ? pd[0] : "",
+                own: pd ? pd[1] : "", group: pd ? pd[2] : "" });
+      say(`Reading the settings… ${i + 1} of ${n}`);
+    }
+    if (ss.filter((s) => !s.live).length !== PDOC.length)   /* (a firmware with other parameters: its names alone) */
+      for (const s of ss) { s.id = ""; s.own = ""; s.group = s.live ? "" : "Parameters"; }
+    for (const s of ss) if (s.live) { s.group = "The Live pages"; s.own = LIVE_DOC[s.name] || ""; }
+    for (const s of ss) if (!s.live && !s.group) s.group = "The drones together";
+    const p = await askSet([3]);
+    $("preset").textContent = `The settings' defaults: P${p[1] + 1} ${cstr(p.slice(2))}, the Preset last chosen on the Live page.`;
+    sets = ss;
+  }
+  function paintSet(s) {
+    if (!s.el) return;
+    s.el.value = String(s.val);
+    s.el.classList.toggle("changed", s.val !== s.def);
+    s.el.classList.remove("bad");
+    s.el.title = `${s.lo} .. ${s.hi}; ` + (s.val === s.def ? "the default" : "default " + s.def);
+    s.tx.textContent = s.text;
+  }
+  function drawSettings() {
+    const box = $("set");
+    box.textContent = "";
+    let group = null;
+    for (const s of sets) {
+      if (s.group !== group) {
+        const h = document.createElement("h2"); h.textContent = s.group; h.dataset.group = "s:" + s.group; box.appendChild(h);
+        group = s.group;
+      }
+      const row = document.createElement("div"), nm = document.createElement("div"), cell = document.createElement("div");
+      const tx = document.createElement("div"), d = document.createElement("div"), el = document.createElement("input");
+      row.className = "srow"; nm.className = "name"; tx.className = "txt"; d.className = "desc";
+      nm.textContent = s.name;
+      if (s.id) { const sm = document.createElement("small"); sm.textContent = s.id; nm.appendChild(sm); }
+      el.className = "v"; el.inputMode = "numeric"; el.spellcheck = false;
+      cell.appendChild(el);
+      d.textContent = s.own;
+      row.append(nm, cell, tx, d);
+      row.dataset.find = (s.name + " " + s.id + " " + s.own + " " + s.group).toLowerCase();
+      row.dataset.group = "s:" + s.group;
+      s.el = el; s.tx = tx;
+      paintSet(s);
+      el.addEventListener("change", () => setOne(s, el.value));
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { paintSet(s); el.blur(); }
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          if (!busy) setOne(s, String(s.val + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1)));
+        }
+      });
+      box.appendChild(row);
+    }
+  }
+  async function putSetting(s, v) {
+    const x = Math.max(s.lo, Math.min(s.hi, v)) & 0xFFFF;
+    const b = await askSet([2, s.i, x & 0xFF, x >> 8]);
+    s.val = i16(b, 2); s.text = cstr(b.slice(4));
+    paintSet(s);
+  }
+  async function setOne(s, text) {
+    const v = Number(text.trim());
+    if (text.trim() === "" || !Number.isInteger(v)) { s.el.classList.add("bad"); say(`${s.name}: "${text}" is not a whole number.`, "bad"); return; }
+    await job(async () => { await putSetting(s, v); say(`${s.name}: ${s.text}.`, "ok"); });
+  }
+
+  /* ---- the Bowed table ---- */
+  async function readFloats(op, key) {
+    const v = [];
+    for (let k = 0; k < key.len; k += 6) {
+      const b = await ask([op, key.i, k]);
+      for (let c = 0; c < b[3]; c++) v.push(f32(b, 4 + 4 * c));
+    }
+    return v;
+  }
+  async function readBowed() {
+    const first = await ask([0, 0]), n = first[2];
+    const ks = [];
+    for (let i = 0; i < n; i++) {
+      const b = i ? await ask([0, i]) : first;
+      ks.push({ i, name: cstr(b.slice(5)), len: b[3] | b[4] << 8 });
+      say(`Reading the Bowed table's names… ${i + 1} of ${n}`);
+    }
+    let done = 0;
+    const total = ks.reduce((a, k) => a + k.len, 0);
+    for (const key of ks) {
+      key.val = await readFloats(1, key);
+      key.def = await readFloats(2, key);
+      done += key.len;
+      say(`Reading the Bowed table's values… ${done} of ${total}`);
+    }
+    keys = ks;
+  }
+  function inputFor(key, i) {
+    const el = document.createElement("input");
+    el.className = "v"; el.inputMode = "decimal"; el.spellcheck = false;
+    key.el[i] = el;
+    paint(key, i);
+    el.addEventListener("change", () => edit(key, i, el.value));
+    el.addEventListener("keydown", (e) => { if (e.key === "Escape") { paint(key, i); el.blur(); } });
+    return el;
+  }
+  function paint(key, i) {
+    const el = key.el[i];
+    if (!el) return;
+    el.value = show(key.val[i]);
+    el.classList.toggle("changed", key.val[i] !== key.def[i]);
+    el.classList.remove("bad");
+    el.title = key.val[i] === key.def[i] ? "the default" : "default " + show(key.def[i]);
+  }
+  function grid(key) {
+    const L = LABELS[key.name] || {}, t = document.createElement("table");
+    const cols = L.cols || (key.len > 1 ? Array.from({ length: Math.min(key.len, 8) }, (_, i) => String(i)) : [""]);
+    const nc = cols.length, rows = L.rows || [], groups = L.groups || [];
+    const per = rows.length ? rows.length * nc : key.len;
+    let i = 0;
+    const head = () => { const tr = t.insertRow(); tr.insertCell().textContent = ""; for (const c of cols) { const th = document.createElement("th"); th.textContent = c; tr.appendChild(th); } };
+    if (key.len > 1) head();
+    while (i < key.len) {
+      if (groups.length && i % per === 0) {
+        const tr = t.insertRow(), th = document.createElement("th");
+        th.className = "sub"; th.colSpan = nc + 1; th.textContent = groups[i / per] || "";
+        tr.appendChild(th);
+      }
+      const tr = t.insertRow();
+      tr.insertCell().textContent = rows.length ? rows[Math.floor(i / nc) % rows.length] || "" : "";
+      for (let c = 0; c < nc && i < key.len; c++, i++) tr.insertCell().appendChild(inputFor(key, i));
+    }
+    return t;
+  }
+  function drawBowed() {
+    const tab = $("tab");
+    tab.textContent = "";
+    $("bowedh").classList.toggle("hidden", !keys.length);
+    let group = "";
+    for (const key of keys) {
+      const d = DOCS.get(key.name) || { own: "", group: "" };
+      if (d.group && d.group !== group) {
+        const h = document.createElement("h2"); h.textContent = d.group; h.dataset.group = "b:" + d.group; tab.appendChild(h);
+      }
+      group = d.group;
+      key.el = [];
+      const row = document.createElement("div"), nm = document.createElement("div"), body = document.createElement("div");
+      row.className = "row"; nm.className = "name"; nm.textContent = key.name;
+      body.appendChild(grid(key));
+      const back = document.createElement("button");
+      back.className = "light"; back.textContent = "default"; back.title = "this one's values to their defaults";
+      back.addEventListener("click", () => job(async () => { await setRun(key, 0, key.def.slice()); say(key.name + ": the defaults.", "ok"); }));
+      if (key.len > 1) { nm.appendChild(document.createElement("br")); nm.appendChild(back); }
+      else body.firstChild.rows[0].cells[1].appendChild(back);
+      if (d.own) { const p = document.createElement("div"); p.className = "desc"; p.textContent = d.own; body.appendChild(p); }
+      row.appendChild(nm); row.appendChild(body);
+      row.dataset.find = (key.name + " " + d.own + " " + d.group).toLowerCase();
+      row.dataset.group = "b:" + d.group;
+      tab.appendChild(row);
+    }
+  }
+  /* sends values k.. of a key, six a message, then shows what the FM-1 kept */
+  async function setRun(key, k, v) {
+    let kept = null;
+    for (let i = 0; i < v.length; i += 6) {
+      const part = v.slice(i, i + 6).map(Math.fround);
+      const b = await ask([3, key.i, k + i, part.length, ...part.flatMap(bytes32)]);
+      if (b[3]) throw new Error(`${key.name}: the FM-1 refused the values from ${k + i} (past its end, or no room left to save them)`);
+      kept = b[4] | b[5] << 8;
+      part.forEach((x, j) => { key.val[k + i + j] = x; paint(key, k + i + j); });
+    }
+    if (kept !== null) say(`Sent. ${kept === 1 ? "1 Bowed value differs" : kept + " Bowed values differ"} from the defaults, saved with the song.`, "ok");
+  }
+  async function edit(key, i, text) {
+    const x = Number(text.trim());
+    if (text.trim() === "" || !Number.isFinite(x)) { key.el[i].classList.add("bad"); say(`${key.name}: "${text}" is not a number.`, "bad"); return; }
+    await job(() => setRun(key, i, [x]));
+  }
+
+  /* ---- both ---- */
+  function find() {
+    const q = $("find").value.trim().toLowerCase(), seen = new Set();
+    for (const row of document.querySelectorAll(".row, .srow")) {
+      const on = !q || row.dataset.find.includes(q);
+      row.classList.toggle("hidden", !on);
+      if (on) seen.add(row.dataset.group);
+    }
+    for (const h of document.querySelectorAll("h2")) h.classList.toggle("hidden", !seen.has(h.dataset.group));
+  }
+  async function readAll() {
+    await readSettings();
+    drawSettings();
+    try { await readBowed(); }
+    catch (e) { keys = []; log("the Bowed table: " + e.message); }
+    drawBowed();
+    find();
+  }
+  async function job(f) {
+    if (busy) { say("Wait: still talking to the FM-1.", "bad"); return; }
+    busy = true;
+    for (const b of document.querySelectorAll("button")) b.disabled = true;
+    try { await f(); }
+    catch (e) { say(e.message, "bad"); }
+    finally {
+      busy = false;
+      $("go").disabled = false;
+      for (const id of ["reread", "save", "changes", "load"]) $(id).disabled = !sets.length;
+      $("defaults").disabled = !keys.length;
+      for (const b of document.querySelectorAll(".row button")) b.disabled = false;
+    }
+  }
+  function download(name, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { return false; }
+  }
+  const setLine = (s) => `setting ${s.i} ${s.val}`.padEnd(18) + ` # ${s.live ? "Live: " : ""}${s.name}${s.id ? " (" + s.id + ")" : ""}: ${s.text}`;
+  async function loadFile(text) {
+    const f = readFile(text), byName = new Map(keys.map((k) => [k.name, k])), missing = [];
+    let sent = 0, skipped = f.skipped;
+    for (const { i, v } of f.sets) {
+      const s = sets[i];
+      if (!s) { missing.push("setting " + i); continue; }
+      if (s.val !== v) { await putSetting(s, v); sent++; }
+    }
+    for (const ln of f.bowed) {
+      const key = byName.get(ln.name);
+      if (!key && ln.bare) { skipped++; continue; }   /* (a script's line, "wait 100") */
+      if (!key) { missing.push(ln.name); continue; }
+      if (ln.k + ln.v.length > key.len) throw new Error(`${ln.name}: ${ln.k + ln.v.length} values, it has ${key.len}`);
+      for (let i = 0; i < ln.v.length; i++) {   /* (only what differs: the runs that change) */
+        if (key.val[ln.k + i] === ln.v[i]) continue;
+        let j = i;
+        while (j < ln.v.length && key.val[ln.k + j] !== ln.v[j]) j++;
+        await setRun(key, ln.k + i, ln.v.slice(i, j));
+        sent += j - i;
+        i = j;
+      }
+    }
+    say(`Loaded: ${sent} value${sent === 1 ? "" : "s"} changed.` + (skipped ? ` ${skipped} other line${skipped === 1 ? "" : "s"} left out.` : "") +
+        (missing.length ? ` Not in this firmware: ${missing.join(", ")}.` : ""), missing.length ? "bad" : "ok");
+  }
+
+  $("go").addEventListener("click", () => job(async () => {
+    await connect(); await readAll();
+    say(`Read ${sets.length} settings` + (keys.length ? ` and the Bowed table's ${keys.length} entries.` : "."), "ok");
+  }));
+  $("reread").addEventListener("click", () => job(async () => { await readAll(); say("Read again.", "ok"); }));
+  $("defaults").addEventListener("click", () => job(async () => {
+    await ask([4]);
+    for (const key of keys) key.val = await readFloats(1, key);
+    drawBowed(); find();
+    say("Every Bowed value is its default again.", "ok");
+  }));
+  $("save").addEventListener("click", () => {
+    const L = ["# the FM-1's sound, " + new Date().toISOString().slice(0, 16).replace("T", " ") + ": lines for a host script (.omni)"];
+    for (const s of sets) L.push(setLine(s));
+    for (const key of keys) L.push("bowed " + key.name + " " + key.val.map(show).join(" "));
+    download("fm1-sound.omni", L.join("\n") + "\n");
+  });
+  $("changes").addEventListener("click", async () => {
+    const L = sets.filter((s) => s.val !== s.def).map(setLine).concat(changeLines(keys, (k) => k.def).map((l) => "bowed " + l));
+    const text = L.join("\n");
+    if (!L.length) { say("Nothing differs from the defaults.", "ok"); return; }
+    say(await copy(text) ? `Copied ${L.length} line${L.length === 1 ? "" : "s"} for a host script.` : text, "ok");
+  });
+  $("load").addEventListener("click", () => $("file").click());
+  $("file").addEventListener("change", () => {
+    const f = $("file").files[0];
+    $("file").value = "";
+    if (f) f.text().then((t) => job(() => loadFile(t)));
+  });
+  $("find").addEventListener("input", find);
+}
+</script>
+</body>
+</html>
