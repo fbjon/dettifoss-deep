@@ -111,3 +111,10 @@ BWA(eql, [PVS_NB][PVX_N][4], \
  * inton, vs, landw and stag moves from its value above toward its value at -100 (pl_lo) or at 100 (pl_hi) */
 BWA(pl_lo, [8], 0.15f, 0.4f, 0.3f, 0.1f, 0.0f, 0.08f, 0.3f, 0.4f)
 BWA(pl_hi, [8], 0.9f, 1.7f, 2.0f, 0.8f, 12.0f, 0.5f, 2.0f, 1.8f)
+/* MOVEMENT: the players' bows and hands as they play a held note, 0 none .. 1 as below */
+BW(mv, 0.0f)
+BW(mvhz, 0.09f)              /* ... the sections' breathing, Hz (each a little apart) */
+/* ... each instrument's (violins, violas, celli, basses): the frog's weight against the tip's (the force, +- this);
+ * the swell to a stroke's middle (x); the vibrato's width following it and the breathing (+- this); the section
+ * breathing together (the force, +- this); its strokes' length, x */
+BWA(mvi, [4][5], {0.10f, 0.12f, 0.6f, 0.08f, 1.0f}, {0.10f, 0.12f, 0.6f, 0.08f, 1.0f}, {0.06f, 0.12f, 0.5f, 0.08f, 1.1f}, {0.05f, 0.08f, 0.4f, 0.08f, 0.75f})
