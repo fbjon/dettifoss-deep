@@ -5300,6 +5300,17 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             f = fm_clampf(f * (1.0f + d), 0.02f, 1.0f);   /* (the tone all of it, the level a share) */
                             fl = fm_clampf(fl * (1.0f + bwt.mvl * d), 0.02f, 1.0f);
                         }
+                        float vfd = 1.0f;               /* (the hand's vibrato in the tone: the instrument rocking
+                                                         * under the bow, a little heavier and lighter with it, the
+                                                         * level a little; the fingertip rolling, its damping twice
+                                                         * a cycle) */
+                        if (bwt.vbf > 0.0f || bwt.vbl > 0.0f || bwt.vbd > 0.0f) {
+                            const float on = fm_clampf(v->vo, 0.0f, 1.0f) * (1.0f - v->ac), e3 = pv_each(i, 0.47f);
+                            const float s1 = fm_sin_turns(v->vph + 0.15f * e3), s2 = fm_sin_turns(2.0f * v->vph + 0.25f + 0.2f * e3);
+                            f = fm_clampf(f * (1.0f + on * bwt.vbf * s1), 0.02f, 1.0f);
+                            fl = fm_clampf(fl * (1.0f + on * bwt.vbl * s1), 0.02f, 1.0f);
+                            vfd = 1.0f + on * bwt.vbd * s2;
+                        }
                         float hd = 0.0f;
                         if (v->gc < 1.0f) {             /* a new note, taken at the turn (pad_voice_set) */
                             if (v->gc < 0.0f) {
@@ -5443,7 +5454,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         k = (b - 1.0f) * ib;
                         {                               /* the corner: f0 x (3 + (37 + 30 f^3) f^1.5) */
                             const float sf = f * fm_rsqrtf(f);
-                            kc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf(ring * inc * (bwt.hc0 + (37.0f + bwt.hc3 * f * f * f) * f * sf), bwt.kc_max));
+                            kc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf(vfd * ring * inc * (bwt.hc0 + (37.0f + bwt.hc3 * f * f * f) * f * sf), bwt.kc_max));
                         }
                         {                               /* the level follows the bow as played, not its bite: 0.18 +
                                                          * 0.82 f^1.25 */

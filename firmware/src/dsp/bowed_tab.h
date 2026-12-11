@@ -119,6 +119,9 @@ BW(vrd, 0.0f)                /* the vibrato wider: quicker, by this x its wideni
 BW(vrw, 1.0f)                /* ... its rate's own wander, x (each player's rate its own, a little unsteady) */
 BW(vhlo, 0.0f)               /* ... its rate kept within these, Hz */
 BW(vhhi, 100.0f)
+BW(vbf, 0.0f)                /* ... in the tone: the bow's force with it, +- this (the instrument rocking) */
+BW(vbl, 0.0f)                /* ... the level with it, +- this */
+BW(vbd, 0.0f)                /* ... the fingertip's damping, twice a cycle: the bow's corner +- this */
 BW(vtop, 0.0f)               /* ... and reaching further above the note than below, by this x its widening */
 /* ... each instrument's (violins, violas, celli, basses): the frog's weight against the tip's (the force, +- this);
  * the swell to a stroke's middle (x); the vibrato's width following it and the breathing (+- this); the section
