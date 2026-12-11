@@ -5212,7 +5212,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                                                             * quite even: its rate and width
                                                                             * wander, each player's own (no state) */
                                 const float e1 = pv_each(i, 0.37f), e2 = pv_each(i, 0.83f);
-                                wr = 1.0f + bwt.vrw * vw * fm_sin_turns(pv_tt * (0.5f + 0.6f * e1) + e2);
+                                wr = 1.0f + (v->wave == PV_BOWED ? bwt.vrw : 1.0f) * vw * fm_sin_turns(pv_tt * (0.5f + 0.6f * e1) + e2);
                                 wd = 1.0f + 1.6f * vw * fm_sin_turns(pv_tt * (0.3f + 0.5f * e2) + e1);
                             }
                             if (v->wave == PV_BOWED) {
@@ -5228,7 +5228,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             v->vph -= v->vph >= 1.0f ? 1.0f : 0.0f;
                             v->vo = fm_minf(v->vo + dm * (v->wave == PV_BOWED ? 1.0f / bwt.vramp : 1.0f / 0.8f), 1.0f);
                             float vs = fm_sin_turns(v->vph);
-                            if (bwt.vtop > 0.0f && wd > 1.0f) {   /* (deeper: reaching further above the note than
+                            if (v->wave == PV_BOWED && bwt.vtop > 0.0f && wd > 1.0f) {   /* (deeper: reaching further above the note than
                                                                     * below it, its middle where it was) */
                                 const float h = fm_minf(bwt.vtop * (wd - 1.0f), 0.45f);   /* (under 0.5: one way up, one down) */
                                 vs += h * (vs * vs - 0.5f);
