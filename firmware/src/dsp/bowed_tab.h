@@ -61,14 +61,14 @@ BW(a0x, 1.0f)                /* ... the A0 peak's dB, x */
 BW(b1x, 1.0f)                /* ... the B1 peak's dB, x */
 BW(hillx, 1.0f)              /* ... the bridge hill's dB, x */
 BW(bwand, 0.15f)             /* each player's bow place wandering on its own, 2-5 Hz */
-BW(vhzx, 1.15f)              /* the players' vibrato rate, x the pad's */
-BW(vibx, 1.8f)               /* ... its depth, x the pad's */
+BW(vhzx, 1.05f)              /* the players' vibrato rate, x the pad's */
+BW(vibx, 1.18f)               /* ... its depth, x the pad's */
 BW(jit, 12.0f)               /* the slips' jitter, cents */
 BW(apg, 0.6f)                /* the bodies' diffusion: its allpasses' gain */
 BW(apx, 1.0f)                /* ... their times, x (read as the pad starts) */
-/* each instrument's vibrato (violins, violas, celli, basses): its depth x, its rate x, its depth's fall toward fff
- * (x 1 - this F), its players' drift x, its rate and width's wander */
-BWA(vb, [4][5], {1.0f, 1.0f, 0.0f, 1.0f, 0.25f}, {1.0f, 1.0f, 0.0f, 1.0f, 0.25f}, {1.0f, 1.0f, 0.0f, 1.0f, 0.25f}, {1.0f, 1.0f, 0.0f, 1.0f, 0.25f})
+/* each instrument's vibrato (violins, violas, celli, basses): its depth x, its rate x, its depth by the
+ * intensity (x 1 - this x it: below 0, wider as it grows; vir), its players' drift x, its rate and width's wander */
+BWA(vb, [4][5], {1.0f, 1.0f, -0.6f, 1.0f, 0.25f}, {1.0f, 1.0f, -0.6f, 1.0f, 0.25f}, {1.0f, 1.0f, -0.6f, 1.0f, 0.25f}, {1.0f, 1.0f, -0.6f, 1.0f, 0.25f})
 BW(vs, 0.24f)                /* the vibrato rates' spread across players */
 BWA(vd, [4], 1.0f, 1.0f, 1.0f, 1.0f)   /* each instrument's players' detune, x */
 /* the low sections' noise (celli, basses): the rosin even across the dynamics (x the light bow's base level; < 0: as
@@ -112,18 +112,20 @@ BWA(eql, [PVS_NB][PVX_N][4], \
 BWA(pl_lo, [8], 0.15f, 0.4f, 0.3f, 0.1f, 0.0f, 0.08f, 0.3f, 0.4f)
 BWA(pl_hi, [8], 0.9f, 1.7f, 2.0f, 0.8f, 12.0f, 0.5f, 2.0f, 1.8f)
 /* MOVEMENT: the players' bows and hands as they play a held note, 0 none .. 1 as below */
-BW(mv, 0.0f)
+BW(mv, 1.0f)
 BW(mvhz, 0.09f)              /* ... the sections' breathing, Hz (each a little apart) */
-BW(mvl, 1.0f)                /* ... the level's share of it (the tone takes all of it) */
-BW(vrd, 0.0f)                /* the vibrato wider: quicker, by this x its widening */
-BW(vrw, 1.0f)                /* ... its rate's own wander, x (each player's rate its own, a little unsteady) */
-BW(vhlo, 0.0f)               /* ... its rate kept within these, Hz */
-BW(vhhi, 100.0f)
-BW(vbf, 0.0f)                /* ... in the tone: the bow's force with it, +- this (the instrument rocking) */
-BW(vbl, 0.0f)                /* ... the level with it, +- this */
-BW(vbd, 0.0f)                /* ... the fingertip's damping, twice a cycle: the bow's corner +- this */
-BW(vtop, 0.0f)               /* ... and reaching further above the note than below, by this x its widening */
+BW(mvl, 0.5f)                /* ... the level's share of it (the tone takes all of it) */
+BW(vrd, 0.1f)                /* the vibrato wider: quicker, by this x its widening */
+BW(vrw, 0.25f)               /* ... its rate's own wander, x (each player's rate its own, a little unsteady) */
+BW(vhlo, 4.0f)               /* ... its rate kept within these, Hz */
+BW(vhhi, 8.0f)
+BW(vbf, 0.06f)               /* ... in the tone: the bow's force with it, +- this (the instrument rocking) */
+BW(vbl, 0.03f)               /* ... the level with it, +- this */
+BW(vbd, 0.0f)                /* ... the fingertip's damping, twice a cycle: the bow's corner +- this (a flutter: off) */
+BW(vir, 0.5f)                /* ... from senza at no intensity to its whole width at this (the dynamic's, or its own:
+                              * dr_bowed_intensity) */
+BW(vtop, 0.6f)               /* ... and reaching further above the note than below, by this x its widening */
 /* ... each instrument's (violins, violas, celli, basses): the frog's weight against the tip's (the force, +- this);
  * the swell to a stroke's middle (x); the vibrato's width following it and the breathing (+- this); the section
  * breathing together (the force, +- this); its strokes' length, x */
-BWA(mvi, [4][5], {0.10f, 0.12f, 0.6f, 0.08f, 1.0f}, {0.10f, 0.12f, 0.6f, 0.08f, 1.0f}, {0.06f, 0.12f, 0.5f, 0.08f, 1.1f}, {0.05f, 0.08f, 0.4f, 0.08f, 0.75f})
+BWA(mvi, [4][5], {0.10f, 0.12f, 0.6f, 0.08f, 1.0f}, {0.10f, 0.12f, 0.6f, 0.08f, 1.0f}, {0.06f, 0.12f, 1.0f, 0.08f, 1.1f}, {0.05f, 0.08f, 0.4f, 0.08f, 0.75f})

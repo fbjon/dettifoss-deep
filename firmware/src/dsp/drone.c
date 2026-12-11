@@ -2152,6 +2152,11 @@ static uint32_t pvo_rnd = 0x6d2b79f5u;           /* (drain's own: a bow's come-d
  * from the dynamic; < 0: it follows the bow's force (dr_bowed_intensity) */
 static float pv_int = -1.0f;
 void dr_bowed_intensity(float x) { pv_int = x; }
+/* the vibrato's width by the intensity: wider by - fall x it, and from senza at 0 to the whole of it at bwt.vir */
+static float pv_vib_by(float in, float fall)
+{
+    return (1.0f - fall * in) * (bwt.vir > 0.0f ? fm_minf(in / bwt.vir, 1.0f) : 1.0f);
+}
 #if defined(OM_HOST) && !defined(PV_ONLY_K)
 int dr_bowed_only = 63;                          /* (the host's: the sections heard, "bowed only K") */
 #define PV_ONLY_K dr_bowed_only
@@ -5215,8 +5220,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                                      * wider as it swells) */
                                 wr *= bwt.vb[v->ins & 3][1] * (1.0f + bwt.vrd * fm_maxf(wd - 1.0f, 0.0f));   /* (wider:
                                                      * a little quicker) */
-                                wd *= bwt.vb[v->ins & 3][0] * (pv_int >= 0.0f ? (1.0f - bwt.vb[v->ins & 3][2] * pv_int) * fm_minf(pv_int * 4.0f, 1.0f)   /* (0: senza) */
-                                                                     : 1.0f - bwt.vb[v->ins & 3][2] * pv.F);
+                                wd *= bwt.vb[v->ins & 3][0] * pv_vib_by(pv_int >= 0.0f ? pv_int : pv.F, bwt.vb[v->ins & 3][2]);
                             }
                             v->vph += (v->wave == PV_BOWED ? fm_clampf(pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f)),
                                                                      bwt.vhlo, bwt.vhhi)   /* (a hand's own limits) */
