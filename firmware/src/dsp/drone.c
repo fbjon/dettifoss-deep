@@ -2148,6 +2148,10 @@ static float pv_bow_at(const pv_t *v)
     return fm_clampf(v->bp + (v->up ? -1.0f : 1.0f) * (v->tl - v->tb) / len, 0.0f, 1.0f);
 }
 static uint32_t pvo_rnd = 0x6d2b79f5u;           /* (drain's own: a bow's come-down) */
+/* the players' intensity (a string player's: how much they put into the vibrato), 0 .. 1 (0 senza vibrato), apart
+ * from the dynamic; < 0: it follows the bow's force (dr_bowed_intensity) */
+static float pv_int = -1.0f;
+void dr_bowed_intensity(float x) { pv_int = x; }
 #if defined(OM_HOST) && !defined(PV_ONLY_K)
 int dr_bowed_only = 63;                          /* (the host's: the sections heard, "bowed only K") */
 #define PV_ONLY_K dr_bowed_only
@@ -2266,7 +2270,7 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
         v->ac = wave == PV_BOWED && note >= 64.0f && pvo_rand() < bwt.acc ? fm_clampf((pv.Ft - 0.3f) * 2.5f, 0.0f, 1.0f) : 0.0f;
         /* (Frej) vibrato sooner the louder the stroke; a hit (bwt.hit, for a future emphasis control):
          * at once, the bow's grip making a wide one easy */
-        v->vo = -(0.3f + 0.6f * pv_each(i, 0.3f)) * (wave == PV_BOWED ? bwt.von * (1.0f - bwt.vonf * pv.Ft) *
+        v->vo = -(0.3f + 0.6f * pv_each(i, 0.3f)) * (wave == PV_BOWED ? bwt.von * (1.0f - bwt.vonf * (pv_int >= 0.0f ? pv_int : pv.Ft)) *
                                                        (bwt.hit > 0.0f ? 1.0f - fm_clampf((pv.Ft - 0.5f) * 2.0f, 0.0f, 1.0f) : 1.0f) : 1.0f);
         v->sc = -scoop * (0.5f + 0.7f * pv_each(i, 0.7f));
         if (wave == PV_BOWED) {                 /* the bow comes down: not quite with the others (later when quiet, the
@@ -5211,7 +5215,8 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                                      * wider as it swells) */
                                 wr *= bwt.vb[v->ins & 3][1] * (1.0f + bwt.vrd * fm_maxf(wd - 1.0f, 0.0f));   /* (wider:
                                                      * a little quicker) */
-                                wd *= bwt.vb[v->ins & 3][0] * (1.0f - bwt.vb[v->ins & 3][2] * pv.F);
+                                wd *= bwt.vb[v->ins & 3][0] * (pv_int >= 0.0f ? (1.0f - bwt.vb[v->ins & 3][2] * pv_int) * fm_minf(pv_int * 4.0f, 1.0f)   /* (0: senza) */
+                                                                     : 1.0f - bwt.vb[v->ins & 3][2] * pv.F);
                             }
                             v->vph += (v->wave == PV_BOWED ? fm_clampf(pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f)),
                                                                      bwt.vhlo, bwt.vhhi)   /* (a hand's own limits) */
@@ -5303,13 +5308,13 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         float vfd = 1.0f;               /* (the hand's vibrato in the tone: the instrument rocking
                                                          * under the bow, a little heavier and lighter with it, the
                                                          * level a little; the fingertip rolling, its damping twice
-                                                         * a cycle) */
+                                                         * a cycle; the tone's corner only, not the slip's width,
+                                                         * so the noise doesn't pulse with it) */
                         if (bwt.vbf > 0.0f || bwt.vbl > 0.0f || bwt.vbd > 0.0f) {
                             const float on = fm_clampf(v->vo, 0.0f, 1.0f) * (1.0f - v->ac), e3 = pv_each(i, 0.47f);
                             const float s1 = fm_sin_turns(v->vph + 0.15f * e3), s2 = fm_sin_turns(2.0f * v->vph + 0.25f + 0.2f * e3);
-                            f = fm_clampf(f * (1.0f + on * bwt.vbf * s1), 0.02f, 1.0f);
                             fl = fm_clampf(fl * (1.0f + on * bwt.vbl * s1), 0.02f, 1.0f);
-                            vfd = 1.0f + on * bwt.vbd * s2;
+                            vfd = (1.0f + on * bwt.vbd * s2) * (1.0f + on * bwt.vbf * s1 * 1.5f);   /* (the corner as f^1.5) */
                         }
                         float hd = 0.0f;
                         if (v->gc < 1.0f) {             /* a new note, taken at the turn (pad_voice_set) */
