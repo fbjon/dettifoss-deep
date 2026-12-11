@@ -1186,7 +1186,8 @@ typedef struct {
                                                  * is on (0 lowest), its hand's place (semitones over the open string
                                                  * of its first finger) */
     float tw;                                   /* ... a change's turn: the time from the key to it (its way in) */
-    float bp, tl, gx;                           /* ... its bow's place as its stroke began (0 the frog .. 1 the tip,
+    float bp, tl, gx;
+    uint8_t xs;                                 /* (a shift onto another string: slid there on the new one) */                           /* ... its bow's place as its stroke began (0 the frog .. 1 the tip,
                                                  * pv_bow_at), its stroke's length (s), its intent now (the movement's,
                                                  * bwt.mv: -1 .. 1) */
     float gs;                                   /* ... a glide's slide: semitones from the note it leaves, then a step
@@ -2317,26 +2318,35 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
             v->vo = -1.2f;
         const float gt = G > 0.0f ? fm_maxf(G - 0.6f * late, 0.06f) * (0.9f + 0.2f * pvo_rand()) : 0.0f;
         const float tc = late + 0.9f * gt + (2.0f * pvo_rand() - 1.0f) * (0.02f + 0.08f * G);
+        const float n0 = v->nt;                 /* (the note it leaves) */
         v->nt = note;
         v->ns = 0.0f;
         v->gs = 0.0f;
         int sh = 0;
-        const int fk = G > 0.0f ? -1 : pv_finger(v, (int)fm_floorf(v->nt + 0.5f), (int)fm_floorf(note + 0.5f), &sh);
+        int fk = G > 0.0f ? -1 : pv_finger(v, (int)fm_floorf(n0 + 0.5f), (int)fm_floorf(note + 0.5f), &sh);
+        if (fk >= 0 && pvb_g >= 0.0f && fm_fabsf(note - n0) >= bwt.gli1 && pv_each(i, 0.53f) < bwt.lgp[v->ins & 3]) {
+            sh = (int)fm_floorf(note + 0.5f) - (int)fm_floorf(n0 + 0.5f);   /* (a leap, legato: some players slide the
+                                                 * whole way, lightly, at any height) */
+            fk = 2;
+        }
         /* a shift's slide: quick (30-60 ms at pp, a little longer loud), longer for a longer shift */
-        const float tg = fk >= 2 ? (0.025f + 0.006f * (float)(sh < 0 ? -sh : sh)) * (0.8f + 0.5f * pvo_rand()) *
-                                   (0.85f + 0.3f * pv.Ft) : 0.0f;
+        const int ash = sh < 0 ? -sh : sh;
+        const float tg = fk >= 2 ? (0.025f + 0.006f * (float)ash + bwt.shl * (float)(ash > 4 ? ash - 4 : 0)) *
+                                   (0.8f + 0.5f * pvo_rand()) * (0.85f + 0.3f * pv.Ft) : 0.0f;
+        v->xs = (uint8_t)(fk == 3 && ash >= 2 && pvo_rand() < bwt.shs);   /* (onto another string, the hand moving:
+                                                 * heard as a slide on the new string, now and then) */
         if (G > 0.0f)
             pv_place(v, (int)fm_floorf(note + 0.5f), i);
         /* a finger's change: put down (up the string) it settles in over 12-24 ms, lifted (down) or on
          * another string it's quicker, 6-10 ms */
-        const float tf = fk == 0 && note > v->nt ? bwt.slur_t * (1.5f + 1.5f * pvo_rand())
+        const float tf = fk == 0 && note > n0 ? bwt.slur_t * (1.5f + 1.5f * pvo_rand())
                        : fk >= 0 && fk < 2 ? bwt.slur_t * (0.75f + 0.5f * pvo_rand()) : bwt.slur_t * (1.0f + pvo_rand());
         if (G <= 0.0f && pvo_rand() < (quick ? bwt.slq : bwt.slur + 0.1f * pv.Ft)) {
             /* slurred: the new note under the same bow, a finger's change over 20-45 ms, the players not
              * quite together (up to 50 ms at pp, 110 at fff); the bow turns when it runs out, as it would */
             v->gc = -fm_maxf(pvo_rand() * (0.05f + 0.06f * pv.Ft) * bwt.landw, 0.001f);
             v->gv = fk >= 2 ? 1.0f / tg : 1.0f / tf;
-            v->gs = fk == 2 ? (float)sh : fk == 3 ? (sh > 0 ? 0.15f : -0.15f) : 0.0f;
+            v->gs = fk == 2 || v->xs ? (float)sh : fk == 3 ? (sh > 0 ? 0.15f : -0.15f) : 0.0f;
             v->cut &= (uint8_t)~24u;
             v->lvl = lvl;
             v->gl = fm_cosf((pan + 1.0f) * (FM_PI * 0.25f));
@@ -2349,7 +2359,7 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
         v->gc = -(G > 0.0f ? late : fm_maxf(tt - (fk >= 2 ? tg : 0.5f * tf), 0.001f));   /* (a shift slides into
                                                  * the turn; a finger lands with it) */
         v->gv = gt > 0.0f ? 1.0f / gt : fk >= 2 ? 1.0f / tg : 1.0f / tf;
-        v->gs = fk == 2 ? (float)sh : fk == 3 ? (sh > 0 ? 0.15f : -0.15f) : 0.0f;   /* (onto another string: the
+        v->gs = fk == 2 || v->xs ? (float)sh : fk == 3 ? (sh > 0 ? 0.15f : -0.15f) : 0.0f;   /* (onto another string: the
                                                  * old finger lifted as the hand goes, a hint of it) */
         v->bp = pv_bow_at(v);                   /* (the stroke cut short: the next from here) */
         v->tb = fm_maxf(tt, 0.001f);
@@ -2551,6 +2561,7 @@ static void pvb_marcato(void)
             nv->gc = -(0.001f + 0.03f * pvo_rand());
             nv->gv = 1e6f;
             nv->gs = 0.0f;
+            nv->xs = 0;
             pv_place(nv, (int)fm_floorf(nt + 0.5f), k);
             nv->cut = 4u;
             nv->sk = 0;
@@ -5339,7 +5350,9 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                         v->gH = bwt.ghh * (1.3f - F) * pvo_rand();
                                         v->gT = bwt.gnt * (1.3f - F) * (0.5f + pvo_rand());
                                     }
-                                    v->gn0 = v->note;
+                                    v->gn0 = v->xs ? v->nt - v->gs : v->note;
+                                    v->note = v->xs ? v->gn0 : v->note;
+                                    v->xs = 0;
                                     v->gc = v->gv > 1e5f ? 2.0f : 0.0f;
                                     v->note = v->gv > 1e5f ? v->nt : v->note;
                                     v->sc += v->gv > 1e5f ? pv_inton() : 0.0f;
@@ -5352,7 +5365,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 const float w2 = fm_minf(v->gc * (20.0f / v->gv), 1.0f) * fm_minf(e * 5.0f, 1.0f);
                                 v->note = v->gn0 + (to - v->gn0) * (1.0f - e * e * fm_sqrtf(e));
                                 f = fl = fl * (1.0f - (v->gs != 0.0f ? 0.3f : 0.15f) * w2);
-                                hd = v->gs != 0.0f ? (0.3f - 0.15f * F) * fm_sinf(FM_PI * x) : 0.0f;
+                                hd = v->gs != 0.0f ? bwt.shw * (1.0f - 0.5f * F) * fm_sinf(FM_PI * x) : 0.0f;
                                 v->gc = v->gc >= 1.0f ? 2.0f : v->gc + dt * v->gv;
                                 if (v->gc >= 1.0f) {
                                     v->note = v->nt;    /* (the new finger down) */
@@ -5506,7 +5519,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
 #endif
                         const float x = fm_minf(t / fm_maxf(v->gT, 0.001f), 1.0f), nf = bwt.gn0 + (1.0f - bwt.gn0) * x * x * (3.0f - 2.0f * x);
                         const float g0 = v->ga * e * (PV_GAIN * mx[MX_PAD]), hl = g0 * v->gl, hr = g0 * v->gr,
-                                    gk = v->ckc;
+                                    gk = v->ckc * (bwt.ghd + (1.0f - bwt.ghd) * e);   /* (darker as it fades) */
                         float p = v->gp, z1 = v->gz1, z2 = v->gz2;
                         for (j = j0; j < je; j++) {
                             z1 += gk * ((2.0f * p - 1.0f) - z1);

@@ -46,8 +46,8 @@ BW(klmin, 0.5f)              /* how close in tune a section draws (1: not at all
 BW(ppnz, 1.2f)               /* the bow's noise up when quiet, x (1 + this (1 - F)^2) */
 BW(att0, 0.07f)              /* the attack at fff (s) */
 BW(gh, 0.6f)                 /* the note left, still heard at a change: its level, x */
-BW(ghh, 0.4f)                /* ... held up to (s, x 1.3 - F) */
-BW(ght, 0.2f)                /* ... then fading (tau, s) */
+BW(ghh, 0.3f)                /* ... held up to (s, x 1.3 - F) */
+BW(ght, 0.12f)               /* ... then fading (tau, s) */
 BW(gn0, 0.4f)                /* ... the new note's level as it starts, rising */
 BW(gnt, 0.5f)                /* ... over (s, x 1.3 - F, x 0.5 .. 1.5) */
 BW(jitlo, 67.0f)             /* the slips' jitter grows from this note (MIDI) to G5 */
@@ -137,3 +137,8 @@ BW(glbig, 0.1f)
 BW(glq, 0.6f)                /* a change this soon after the last (s), a run: no glide, slurred this often */
 BW(slq, 0.9f)
 BWA(rui, [4], 1.0f, 1.0f, 0.5f, 0.5f)   /* a turn's irregular slipping, each instrument's, x rux */
+BW(shl, 0.012f)              /* a shift's slide: longer by this (s) a semitone past a fourth */
+BW(shs, 0.6f)                /* onto another string with the hand moving: how often heard as a slide on the new one */
+BW(shw, 0.3f)                /* a slide's bow: lighter and quieter by this (less when loud) */
+BW(ghd, 0.3f)                /* the note left: its corner down to this x as it fades */
+BWA(lgp, [4], 0.5f, 0.15f, 0.15f, 0.1f)   /* a leap from gli1 on, legato: the share of players sliding the whole way (violins, violas, celli, basses) */
