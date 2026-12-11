@@ -5207,14 +5207,20 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 wd = 1.0f + 1.6f * vw * fm_sin_turns(pv_tt * (0.3f + 0.5f * e2) + e1);
                             }
                             if (v->wave == PV_BOWED) {
-                                wr *= bwt.vb[v->ins & 3][1];
-                                wd *= bwt.vb[v->ins & 3][0] * (1.0f - bwt.vb[v->ins & 3][2] * pv.F) *
-                                      (1.0f + bwt.mv * bwt.mvi[v->ins & 3][2] * v->gx);   /* (movement: wider as it swells) */
+                                wd *= 1.0f + bwt.mv * bwt.mvi[v->ins & 3][2] * v->gx;   /* (movement: wider as it swells) */
+                                wr *= (1.0f - bwt.vrd * fm_maxf(wd - 1.0f, 0.0f)) * bwt.vb[v->ins & 3][1];   /* (wider: slower) */
+                                wd *= bwt.vb[v->ins & 3][0] * (1.0f - bwt.vb[v->ins & 3][2] * pv.F);
                             }
                             v->vph += pv.vhz * bwt.vhzx * wr * (1.0f + bwt.vs * (pv_each(i, 0.1f) - 0.5f)) * dm;
                             v->vph -= v->vph >= 1.0f ? 1.0f : 0.0f;
                             v->vo = fm_minf(v->vo + dm * (v->wave == PV_BOWED ? 1.0f / bwt.vramp : 1.0f / 0.8f), 1.0f);
-                            c += kv * wd * (bwt.vibx * pv.vib) * (1.0f + bwt.vibh * fm_clampf((v->note - 67.0f) * (1.0f / 12.0f), 0.0f, 1.0f)) * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * fm_sin_turns(v->vph);
+                            float vs = fm_sin_turns(v->vph);
+                            if (bwt.vtop > 0.0f && wd > 1.0f) {   /* (deeper: reaching further above the note than
+                                                                    * below it, its middle where it was) */
+                                const float h = fm_minf(bwt.vtop * (wd - 1.0f), 0.8f);
+                                vs += h * (vs * vs - 0.5f);
+                            }
+                            c += kv * wd * (bwt.vibx * pv.vib) * (1.0f + bwt.vibh * fm_clampf((v->note - 67.0f) * (1.0f / 12.0f), 0.0f, 1.0f)) * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * vs;
                         }
                         v->sc -= v->sc * fm_minf(dm * (v->wave == PV_BOWED ? 1.0f / bwt.intt : 1.0f / 0.05f), 1.0f);
                         cm = c;
@@ -5286,8 +5292,9 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             const float br = 0.7f * fm_sin_turns(pv_tt * sr + 0.23f * (float)(v->ins & 3)) +
                                              0.3f * fm_sin_turns(pv_tt * sr * (1.3f + 0.4f * e1) + e1);
                             v->gx = fm_clampf(0.8f * sw + 0.6f * br, -1.0f, 1.0f);
-                            fl = f = fm_clampf(f * (1.0f + bwt.mv * (mi[0] * (1.0f - 2.0f * pv_bow_at(v)) + mi[1] * sw + mi[3] * br)),
-                                               0.02f, 1.0f);
+                            const float d = bwt.mv * (mi[0] * (1.0f - 2.0f * pv_bow_at(v)) + mi[1] * sw + mi[3] * br);
+                            f = fm_clampf(f * (1.0f + d), 0.02f, 1.0f);   /* (the tone all of it, the level a share) */
+                            fl = fm_clampf(fl * (1.0f + bwt.mvl * d), 0.02f, 1.0f);
                         }
                         float hd = 0.0f;
                         if (v->gc < 1.0f) {             /* a new note, taken at the turn (pad_voice_set) */

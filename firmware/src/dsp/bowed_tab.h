@@ -114,6 +114,9 @@ BWA(pl_hi, [8], 0.9f, 1.7f, 2.0f, 0.8f, 12.0f, 0.5f, 2.0f, 1.8f)
 /* MOVEMENT: the players' bows and hands as they play a held note, 0 none .. 1 as below */
 BW(mv, 0.0f)
 BW(mvhz, 0.09f)              /* ... the sections' breathing, Hz (each a little apart) */
+BW(mvl, 1.0f)                /* ... the level's share of it (the tone takes all of it) */
+BW(vrd, 0.0f)                /* the vibrato wider: slower, by this x its widening */
+BW(vtop, 0.0f)               /* ... and reaching further above the note than below, by this x its widening */
 /* ... each instrument's (violins, violas, celli, basses): the frog's weight against the tip's (the force, +- this);
  * the swell to a stroke's middle (x); the vibrato's width following it and the breathing (+- this); the section
  * breathing together (the force, +- this); its strokes' length, x */
