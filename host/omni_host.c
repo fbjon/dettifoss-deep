@@ -22,6 +22,8 @@
  *   padkind K                    the pad Thickness brings in: 0 saws, 1 Wide saws, 2 Felt, 3 Strings, 4 Bowed (a Preset's, dr_pad_kind)
  *   bowed NAME[@K] V..           the Bowed table's NAME (bowed_tab.h) from its K-th value; bowed load / save FILE,
  *                                bowed defaults, bowed only MASK (the sections heard: 1 celli, 6 violas, 8 + 16 violins, 32 basses)
+ *   setting I V                  setting I (the sound's parameters, then the Live pages': ui.c) as the editor sets it;
+ *                                settings prints them all
  *   peakreset                    restart the output peak (expect peak_db_min / peak_db_max)
  *   shot FILE.png                save the screen
  *   leds                         print the lit buttons and keys
@@ -594,6 +596,8 @@ static int expect(const char *what, const char *val)
         got = proj.tun_off[atoi(what + 6) % 3];
     else if (!strncmp(what, "mtime", 5))          /* Macro time (PRESETS), 0..100 */
         got = proj.mtime;
+    else if (!strncmp(what, "setting", 7))        /* settingN: setting N (ui.c's ui_setting_get) */
+        got = ui_setting_get(atoi(what + 7));
     else if (!strncmp(what, "par", 3))            /* parN: parameter N (drone.h) */
         got = proj.par[atoi(what + 3)];
     else if (!strncmp(what, "mpitch", 6))         /* mpitchG: group G's pitch move by the macros now, in cents */
@@ -838,6 +842,19 @@ int main(int argc, char **argv)
             if (bowed_cmd(line + 5, lineno))
                 return 2;
             ui_mark_dirty();                        /* (as the editor's changes: saved by themselves) */
+            run_ms(1);
+        } else if (!strcmp(cmd, "settings")) {      /* settings: print every setting, as the editor reads them */
+            int i, lo, hi, def, kind;
+            for (i = 0; i < ui_setting_n(); i++) {
+                const char *nm = "";
+                char tx[20];
+                kind = ui_setting_info(i, &nm, &lo, &hi, &def);
+                ui_setting_text(i, ui_setting_get(i), tx);
+                printf("setting %d %s%s %d..%d default %d: %d \"%s\"\n", i, kind ? "Live " : "", nm, lo, hi, def,
+                       ui_setting_get(i), tx);
+            }
+        } else if (!strcmp(cmd, "setting")) {       /* setting I V: setting I (ui.c's ui_setting_set, the editor's) to V */
+            ui_setting_set(atoi(a), atoi(b));
             run_ms(1);
         } else if (!strcmp(cmd, "savecut")) {      /* savecut 1: a save cuts an audio block, as on the FM-1 */
             save_cut = atoi(a);

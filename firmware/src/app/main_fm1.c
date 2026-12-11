@@ -675,6 +675,51 @@ static void bowed_cmd(const uint8_t *b, uint32_t n)
     }
 }
 
+/* SysEx 0x6C, the settings (ui.c's ui_setting_*, web/fm1-sound.html): [0 i] -> [0 i n kind lo hi def (each 16 bits,
+ * little-endian) name], [1 i] -> [1 i value text], [2 i value] sets it -> as [1 i]; [3] -> [3 preset its name] */
+static void settings_cmd(const uint8_t *b, uint32_t n)
+{
+    uint8_t r[32];
+    const int i = n >= 2u ? b[1] : 0;
+    const char *t = 0;
+    char tx[20];
+    uint32_t k = 0u, j;
+    int lo, hi, def, kind, v;
+    r[0] = b[0];
+    r[1] = (uint8_t)i;
+    if (b[0] == 0u && n >= 2u) {
+        kind = ui_setting_info(i, &t, &lo, &hi, &def);
+        r[2] = (uint8_t)ui_setting_n();
+        r[3] = (uint8_t)kind;
+        r[4] = (uint8_t)lo;
+        r[5] = (uint8_t)((uint32_t)lo >> 8);
+        r[6] = (uint8_t)hi;
+        r[7] = (uint8_t)((uint32_t)hi >> 8);
+        r[8] = (uint8_t)def;
+        r[9] = (uint8_t)((uint32_t)def >> 8);
+        k = 10u;
+    } else if ((b[0] == 1u && n >= 2u) || (b[0] == 2u && n >= 4u)) {
+        if (b[0] == 2u && i < ui_setting_n())
+            ui_setting_set(i, (int16_t)(b[2] | b[3] << 8));
+        v = ui_setting_get(i);
+        r[0] = 1u;
+        r[2] = (uint8_t)v;
+        r[3] = (uint8_t)((uint32_t)v >> 8);
+        ui_setting_text(i, v, tx);
+        t = tx;
+        k = 4u;
+    } else if (b[0] == 3u) {
+        r[1] = (uint8_t)ui_setting_preset();
+        t = preset_name(r[1]);
+        k = 2u;
+    } else
+        return;
+    for (j = 0; t && t[j] && k < 31u; j++)
+        r[k++] = (uint8_t)t[j];
+    r[k++] = 0u;
+    ota_send_msg(0x6C, r, k);
+}
+
 static void dbg_service(void)
 {
     uint32_t d = ota_take();
@@ -694,8 +739,10 @@ static void dbg_service(void)
             b[i] = k < sizeof name ? (uint8_t)name[k] : 0u;
         }
         ota_send_msg(0x76, b, sizeof b);
-    } else if (d >= 8u && ota_dec[2] == 0x6B) {     /* the Bowed table (web/bowed-table.html) */
+    } else if (d >= 8u && ota_dec[2] == 0x6B) {     /* the Bowed table (web/fm1-sound.html) */
         bowed_cmd(ota_dec + 6, d - 7u);
+    } else if (d >= 8u && ota_dec[2] == 0x6C) {      /* the settings (above) */
+        settings_cmd(ota_dec + 6, d - 7u);
     } else if (d == 7u && ota_dec[2] == 0x7C) {     /* the MIDI clock in (v0.3, step 3): ui_clock_stats */
         uint32_t w[8];
         uint8_t b[32];

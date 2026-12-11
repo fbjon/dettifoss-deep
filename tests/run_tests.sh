@@ -74,7 +74,7 @@ if command -v emcc >/dev/null 2>&1; then
     run emu sh -c "sh web/emu/build.sh >/dev/null && node tests/host/emu_test.mjs build/emu/omni.wasm"
 fi
 run manual python3 tools/make_manual.py --check
-run bowed-doc python3 tools/bowed_doc.py --check
+run sound-doc python3 tools/sound_doc.py --check
 for s in docs/manual/renders/*.omni; do       # the recipes' renders still play through (keys and pages moved?)
     n=$(basename "$s" .omni)
     mkdir -p "build/recipes/$n"
