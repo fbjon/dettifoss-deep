@@ -2328,11 +2328,13 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
         v->ns = 0.0f;
         v->gs = 0.0f;
         int sh = 0;
+        int leap = 0;
         int fk = G > 0.0f ? -1 : pv_finger(v, (int)fm_floorf(n0 + 0.5f), (int)fm_floorf(note + 0.5f), &sh);
         if (fk >= 0 && pvb_g >= 0.0f && fm_fabsf(note - n0) >= bwt.gli1 && pv_each(i, 0.53f) < bwt.lgp[v->ins & 3]) {
             sh = (int)fm_floorf(note + 0.5f) - (int)fm_floorf(n0 + 0.5f);   /* (a leap, legato: some players slide the
                                                  * whole way, lightly, at any height) */
             fk = 2;
+            leap = 1;
         }
         pvl_t *lead = 0;                        /* (the section's leader: the first of its players to make this change;
                                                  * the others mostly play it the same way, their timing their own) */
@@ -2376,11 +2378,11 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
          * another string it's quicker, 6-10 ms */
         const float tf = fk == 0 && note > n0 ? bwt.slur_t * (1.5f + 1.5f * pvo_rand())
                        : fk >= 0 && fk < 2 ? bwt.slur_t * (0.75f + 0.5f * pvo_rand()) : bwt.slur_t * (1.0f + pvo_rand());
-        if (G <= 0.0f && pvo_rand() < (quick ? bwt.slq : bwt.slur + 0.1f * pv.Ft)) {
+        if (G > 0.0f || leap ? pvo_rand() < bwt.gsl : pvo_rand() < (quick ? bwt.slq : bwt.slur + 0.1f * pv.Ft)) {   /* (a glide too, mostly) */
             /* slurred: the new note under the same bow, a finger's change over 20-45 ms, the players not
              * quite together (up to 50 ms at pp, 110 at fff); the bow turns when it runs out, as it would */
-            v->gc = -fm_maxf(pvo_rand() * (0.05f + 0.06f * pv.Ft) * bwt.landw, 0.001f);
-            v->gv = fk >= 2 ? 1.0f / tg : 1.0f / tf;
+            v->gc = -fm_maxf(G > 0.0f ? late : pvo_rand() * (0.05f + 0.06f * pv.Ft) * bwt.landw, 0.001f);
+            v->gv = gt > 0.0f ? 1.0f / gt : fk >= 2 ? 1.0f / tg : 1.0f / tf;
             v->gs = fk == 2 || v->xs ? (float)sh : fk == 3 ? (sh > 0 ? 0.15f : -0.15f) : 0.0f;
             v->cut &= (uint8_t)~24u;
             v->lvl = lvl;
@@ -5322,7 +5324,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                      * a period: the octave in, beta wider, more noise) before the motion settles: a breath when quiet,
                      * a bite when loud */
                     const float f0 = inc * DR_SR, r0 = fm_rsqrtf(f0 * (1.0f / 220.0f)), lr = fm_minf(r0, 1.0f);
-                    float r, w, f, fl, b, ib, k, kc, kr, ka, ru = 0.0f, c = 0.0f, hit = 0.0f, dip, ring, c1 = v->fb0, c2 = v->fb1;
+                    float r, w, f, fl, b, ib, k, kc, kr, ka, ru = 0.0f, gw = 0.0f, c = 0.0f, hit = 0.0f, dip, ring, c1 = v->fb0, c2 = v->fb1;
                     if (qt) {                       /* (its steering kept: the time still counted) */
                         v->sk--;
                         v->sq++;
@@ -5404,6 +5406,8 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 v->note = v->gn0 + (to - v->gn0) * (1.0f - e * e * fm_sqrtf(e));
                                 f = fl = fl * (1.0f - (v->gs != 0.0f ? 0.3f : 0.15f) * w2);
                                 hd = v->gs != 0.0f ? bwt.shw * (1.0f - 0.5f * F) * fm_sinf(FM_PI * x) : 0.0f;
+                                gw = fm_sinf(FM_PI * x);   /* (the bow light on the moving string: its slipping
+                                                 * unsteady, the fundamental thinner, more noise; gru) */
                                 v->gc = v->gc >= 1.0f ? 2.0f : v->gc + dt * v->gv;
                                 if (v->gc >= 1.0f) {
                                     v->note = v->nt;    /* (the new finger down) */
@@ -5585,6 +5589,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         inc *= 1.0f + (bwt.jit * 5.7762265e-4f) * (1.0f + bwt.jith * fm_clampf((v->note - bwt.jitlo) * (1.0f / (79.0f - bwt.jitlo)), 0.0f, 1.0f)) *
                                       ((float)(int32_t)pv.rnd * (1.0f / 2147483648.0f));
                     }
+                    ru = fm_maxf(ru, bwt.gru * gw);
                     kr = lr * (1.0f + bwt.run * ru);
                     ka = g == PVS_VIOLIN || g == PVS_VIOLA ? 1.0f : fm_minf(1.2247449f * r0, 1.0f);   /* (sqrt(330 / f0)) */
                     if (bwt.ppnz > 0.0f && !(bwt.lonz >= 0.0f && (g == PVS_CELLO || g == PVS_BASS))) {   /* the bow's noise up when quiet */

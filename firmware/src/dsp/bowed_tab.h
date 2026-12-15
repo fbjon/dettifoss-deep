@@ -45,7 +45,7 @@ BW(drmin, 0.6f)              /* the players' drift kept at least this as they tu
 BW(klmin, 0.5f)              /* how close in tune a section draws (1: not at all) */
 BW(ppnz, 1.2f)               /* the bow's noise up when quiet, x (1 + this (1 - F)^2) */
 BW(att0, 0.07f)              /* the attack at fff (s) */
-BW(gh, 0.6f)                 /* the note left, still heard at a change: its level, x */
+BW(gh, 0.0f)                 /* the note left, still heard at a change: its level, x */
 BW(ghh, 0.3f)                /* ... held up to (s, x 1.3 - F) */
 BW(ght, 0.12f)               /* ... then fading (tau, s) */
 BW(gn0, 0.4f)                /* ... the new note's level as it starts, rising */
@@ -144,3 +144,6 @@ BW(ghd, 0.3f)                /* the note left: its corner down to this x as it f
 BWA(lgp, [4], 0.5f, 0.15f, 0.15f, 0.35f)   /* a leap from gli1 on, legato: the share of players sliding the whole way (violins, violas, celli, basses) */
 BW(ghb, 0.6f)                /* ... its corner, x the player's as it starts */
 BW(fol, 0.8f)                /* a section's players making a change the way its leader did (the first of them): how often */
+BW(gru, 1.2f)                /* a change, a slide or a glide: the slipping unsteady through it (as rux: the octave over the
+                              * fundamental, more noise; up to 1.8) */
+BW(gsl, 0.8f)                /* a glide in the same bow (not turned): how often */
