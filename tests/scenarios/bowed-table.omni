@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The Bowed table (bowed_tab.h): a value set by name (as the editor sets it), its changes saved after the song and read
+# back at the start; the defaults again
+notips
+expect bowed:hc0 10000
+bowed hc0 20
+bowed eq@5 900 -6.5 2.5
+bowed secg@3 0.5
+expect bowed:hc0 20000
+expect bowed:eq@6 -6500
+expect bowed:secg@3 500
+tap PLAY
+wait 3000
+tap PLAY
+wait 8000
+expect store_writes >0
+reboot
+expect bowed:hc0 20000
+expect bowed:eq@5 900000
+expect bowed:eq@6 -6500
+expect bowed:eq@7 2500
+expect bowed:secg@3 500
+bowed defaults
+expect bowed:hc0 10000
+tap PLAY
+wait 3000
+tap PLAY
+wait 8000
+reboot
+expect bowed:hc0 10000
+expect bowed:secg@3 635

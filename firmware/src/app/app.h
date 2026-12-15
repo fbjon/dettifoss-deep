@@ -164,7 +164,10 @@ extern project_t proj;
 
 void project_defaults(void);
 int project_load(void);                  /* 0 = loaded; else defaults are in place */
-void song_as_saved(void);                /* the song as it is needs no save (the demo's: it comes back at the start) */
+void song_as_saved(void);
+int bowed_edit(int key, int k, float v);   /* a value of the Bowed table changed (the editor's), saved with the song: 0 ok */
+void bowed_reset(void);                    /* ... all of it as the firmware has it */
+int bowed_kept(void);                      /* how many of its values the song keeps changed */                /* the song as it is needs no save (the demo's: it comes back at the start) */
 int project_save(void);                  /* 0 = saved and verified */
 int scene_has(int bank, int n);                 /* scene n of a bank holds a sound */
 const int16_t *scene_get(int bank, int n);   /* scene n of a bank, or 0 if empty (a Preset's: until another is asked for) */
@@ -172,6 +175,7 @@ int preset_pad(int bank, int n);         /* a Preset's pad kind (dr_pad_kind); -
 int preset_lead(int bank, int n);        /* ... its lead's (dr_lead_kind) */
 const int8_t *preset_arp(int bank, int n);   /* a Preset's arp: division, pattern, length, dr_arp_set 4-8; 0: not one */
 const char *preset_name(int n);          /* the Preset's name (P1 "DETTIFOSS" ..) */
+int preset_value(int n, int p);          /* Preset n's parameter p (P1 is 0) */
 int scene_put(int bank, int n);         /* the sound now into scene n of a bank of yours (marks it to save); 0 ok */
 void project_apply(void);                /* every value to the engine (boot, load) */
 
@@ -179,6 +183,13 @@ void ui_init(void);
 void ui_frame(void);
 void ui_input_only(void);
 int ui_dirty(void);
+void ui_mark_dirty(void);                /* a change to save (the autosave's, or SAVE) */
+int ui_setting_n(void);                   /* every setting by number (ui.c): the sound's parameters, then the Live pages' */
+int ui_setting_info(int i, const char **name, int *lo, int *hi, int *def);   /* 0 a parameter, 1 the Live pages', -1 none */
+int ui_setting_get(int i);
+int ui_setting_preset(void);             /* the Preset the defaults are (the Live page's last, 0 = P1) */
+void ui_setting_set(int i, int v);       /* as a knob sets it, saved with the project */
+void ui_setting_text(int i, int v, char *b);   /* as the screen says it (20 bytes) */
 void ui_clock_stats(uint32_t w[8]);   /* the MIDI clock in: tempo x 100, jitter RMS / largest (us), pulses, Starts,
                                        * Continues, Stops, ms since the last pulse (tools/fm1_clock.py) */
 void ui_say(const char *a, const char *b);
