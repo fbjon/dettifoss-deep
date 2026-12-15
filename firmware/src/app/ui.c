@@ -1290,7 +1290,8 @@ static int scene_step(int p)                           /* a value that steps (a 
 static int scene_room(int p)
 {
     return p == P_FADE || p == P_TUNE || p == P_SPEAKER || p == P_WIDTH || p == P_PLOCK || p == P_MORPH ||
-           p == P_SCENE_T || p == P_PRESS_SENS || p == P_SCENE_BARS || p == P_CLK_SYNC;
+           p == P_SCENE_T || p == P_PRESS_SENS || p == P_SCENE_BARS || p == P_CLK_SYNC ||
+           (p >= P_GL_0 && p <= P_GL_3) || (p >= P_GL_4 && p <= P_GL_7);   /* (a latch: played live, never kept) */
 }
 
 /* a scene's name: your banks' bank and key ("3.5", Evan 2026-11-13: no letter to read as a note); the Presets by number ("P2", their
@@ -1955,8 +1956,8 @@ static void midi_in(void)
  * needn't be quick) latches it on, all the way;
  * tapping a latched one lets it go (over its own time); SEL held as you let go keeps it where it is. No depth or
  * time of its own to set (Evan, 2026-10-18: how you play it sets them); Shift's move is on Moves. Latched
- * levels are values (P_GL_*): scenes keep them. v0.3: four more on keys 9-12 (G4-C5: Tick, Chord, Snarl, Stutter,
- * each the partner of the top key four to its right), which sense pressure: held, one goes toward how hard the key is
+ * levels are values (P_GL_*), played live: neither the saved sound nor a scene keeps them. v0.3: four more on keys
+ * 9-12 (G4-C5: Tick, Chord, Snarl, Stutter, each the partner of the top key four to its right), which sense pressure: held, one goes toward how hard the key is
  * pressed (over its time x Gesture time), easing off or let go it comes back; a tap latches it, as the top keys'.
  * SEL tapped while a gesture is held latches it at the level it has reached (Evan, 2026-10-27), on every gesture key. */
 #define GEST_TAP_MS PR_TAP_MS          /* a gesture key let go sooner: a tap, as a scene key */
