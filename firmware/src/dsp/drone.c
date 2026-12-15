@@ -2262,6 +2262,11 @@ static int pv_finger(pv_t *v, int n0, int n, int *sh)   /* from n0, its next not
     v->pos = (uint8_t)bp;
     return k;
 }
+/* (a section's leader) how the first of a section's players made a change, for the others to follow */
+#define PVL_N 8
+typedef struct { uint8_t gen, ins, str, pos, xs; int8_t fk, sh, n0, n1; } pvl_t;
+static pvl_t pvl[PVL_N];
+static uint8_t pvl_gen;
 /* (from drain) glide: s; scoop: cents a note coming in from silence starts flat */
 static void pad_voice_set(int i, int wave, float note, float pan, float lvl, float glide, float scoop, int bg)
 {
@@ -2329,12 +2334,42 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
                                                  * whole way, lightly, at any height) */
             fk = 2;
         }
+        pvl_t *lead = 0;                        /* (the section's leader: the first of its players to make this change;
+                                                 * the others mostly play it the same way, their timing their own) */
+        int fol = 0;
+        if (fk >= 0) {
+            const int a0 = (int)fm_floorf(n0 + 0.5f), a1 = (int)fm_floorf(note + 0.5f);
+            int k;
+            for (k = 0; k < PVL_N; k++)
+                if (pvl[k].gen == pvl_gen && pvl[k].ins == v->ins && pvl[k].n0 == a0 && pvl[k].n1 == a1)
+                    break;
+            if (k < PVL_N) {
+                if (pvo_rand() < bwt.fol) {
+                    fk = pvl[k].fk;
+                    sh = pvl[k].sh;
+                    v->str = pvl[k].str;
+                    v->pos = pvl[k].pos;
+                    lead = &pvl[k];
+                    fol = 1;
+                }
+            } else
+                for (k = 0; k < PVL_N; k++)
+                    if (pvl[k].gen != pvl_gen) {
+                        pvl[k] = (pvl_t){pvl_gen, v->ins, v->str, v->pos, 0, (int8_t)fk, (int8_t)sh, (int8_t)a0, (int8_t)a1};
+                        lead = &pvl[k];
+                        break;
+                    }
+        }
         /* a shift's slide: quick (30-60 ms at pp, a little longer loud), longer for a longer shift */
         const int ash = sh < 0 ? -sh : sh;
         const float tg = fk >= 2 ? (0.025f + 0.006f * (float)ash + bwt.shl * (float)(ash > 4 ? ash - 4 : 0)) *
                                    (0.8f + 0.5f * pvo_rand()) * (0.85f + 0.3f * pv.Ft) : 0.0f;
         v->xs = (uint8_t)(fk == 3 && ash >= 2 && pvo_rand() < bwt.shs);   /* (onto another string, the hand moving:
                                                  * heard as a slide on the new string, now and then) */
+        if (lead && fol)
+            v->xs = lead->xs;
+        else if (lead)
+            lead->xs = v->xs;
         if (G > 0.0f)
             pv_place(v, (int)fm_floorf(note + 0.5f), i);
         /* a finger's change: put down (up the string) it settles in over 12-24 ms, lifted (down) or on
@@ -2394,6 +2429,7 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
 }
 static void pad_chord_set(float glide, int thick)   /* the sounding half's notes, spread and levels, as Thickness says */
 {
+    pvl_gen = (uint8_t)(pvl_gen == 255u ? 1u : pvl_gen + 1u);   /* (a new change: its leaders anew) */
     const padkind_t *pk = &PAD_KIND[pad_kind];
     const float t = (float)thick * 0.01f, sp = 0.4f + 0.5f * t;
     const float lvl = fm_minf(0.5f + 0.5f * t, 1.0f);
@@ -5347,6 +5383,8 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                         v->ga = bwt.gh * v->amp * v->clv * fm_minf((v->note - bwt.ghlo) * (1.0f / 7.0f), 1.0f);
                                         v->gt = 0.0f;
                                         v->gi = inc;
+                                        v->gp = v->ph;  /* (from where the string is: no step as it starts) */
+                                        v->gz1 = v->gz2 = 2.0f * v->ph - 1.0f;
                                         v->gH = bwt.ghh * (1.3f - F) * pvo_rand();
                                         v->gT = bwt.gnt * (1.3f - F) * (0.5f + pvo_rand());
                                     }
@@ -5519,7 +5557,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
 #endif
                         const float x = fm_minf(t / fm_maxf(v->gT, 0.001f), 1.0f), nf = bwt.gn0 + (1.0f - bwt.gn0) * x * x * (3.0f - 2.0f * x);
                         const float g0 = v->ga * e * (PV_GAIN * mx[MX_PAD]), hl = g0 * v->gl, hr = g0 * v->gr,
-                                    gk = v->ckc * (bwt.ghd + (1.0f - bwt.ghd) * e);   /* (darker as it fades) */
+                                    gk = v->ckc * bwt.ghb * (bwt.ghd + (1.0f - bwt.ghd) * e);   /* (darker as it fades) */
                         float p = v->gp, z1 = v->gz1, z2 = v->gz2;
                         for (j = j0; j < je; j++) {
                             z1 += gk * ((2.0f * p - 1.0f) - z1);

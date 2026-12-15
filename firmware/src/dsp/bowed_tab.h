@@ -139,6 +139,8 @@ BW(slq, 0.9f)
 BWA(rui, [4], 1.0f, 1.0f, 0.5f, 0.5f)   /* a turn's irregular slipping, each instrument's, x rux */
 BW(shl, 0.012f)              /* a shift's slide: longer by this (s) a semitone past a fourth */
 BW(shs, 0.6f)                /* onto another string with the hand moving: how often heard as a slide on the new one */
-BW(shw, 0.3f)                /* a slide's bow: lighter and quieter by this (less when loud) */
+BW(shw, 0.5f)                /* a slide's bow: lighter and quieter by this (less when loud) */
 BW(ghd, 0.3f)                /* the note left: its corner down to this x as it fades */
-BWA(lgp, [4], 0.5f, 0.15f, 0.15f, 0.1f)   /* a leap from gli1 on, legato: the share of players sliding the whole way (violins, violas, celli, basses) */
+BWA(lgp, [4], 0.5f, 0.15f, 0.15f, 0.35f)   /* a leap from gli1 on, legato: the share of players sliding the whole way (violins, violas, celli, basses) */
+BW(ghb, 0.6f)                /* ... its corner, x the player's as it starts */
+BW(fol, 0.8f)                /* a section's players making a change the way its leader did (the first of them): how often */
