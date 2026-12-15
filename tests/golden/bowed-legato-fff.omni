@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check: the Bowed pad, legato changes at fff (Snap 50). Not a test of its own.
+notips
+phones 1
+tap PLAY
+wait 1500
+tap HOME
+kpage 1
+spin K1 -40
+spin K1 10
+kpage 4
+turn K1 -40
+kpage 0
+set 87 100
+wait 600
+expr 100
+wav bowed-legato-fff.wav
+chord 0 4800 1600
+chord 1 6700 500
+chordgo 1 50
+wait 4000
+chord 0 4500 1200
+chord 1 6400 800
+chordgo 1 50
+wait 4000
+chord 0 4100 2300
+chord 1 6800 400
+chordgo 1 50
+wait 4000
+chord 0 4300 1900
+chord 1 6500 500
+chordgo 1 50
+wait 4000
+chord 0 4800 700
+chord 1 6300 700
+chordgo 1 50
+wait 4000
+wait 2500
+wavstop

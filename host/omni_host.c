@@ -15,10 +15,16 @@
  *   spin ENC N                   N detents at once, exactly N (no acceleration)
  *   master N                     MASTER pot 0..4096
  *   midi B0 B1 B2                incoming USB MIDI message (hex bytes)
+ *   expr N                       ALGORITHM, the expression, at N (-100..100) on what it's aimed at
  *   wav FILE | wavstop           start / stop recording the output
  *   chord G MAIN IV              drone G's chord notes: its main (MIDI x 100), its partner's interval (cents, "-" off)
  *   chordgo ON SNAP              both drones to their chord notes (1) or back to the sound (0), as Snap 0..100 says
  *   padkind K                    the pad Thickness brings in: 0 saws, 1 Wide saws, 2 Felt, 3 Strings, 4 Bowed (a Preset's, dr_pad_kind)
+ *   bowed NAME[@K] V..           the Bowed table's NAME (bowed_tab.h) from its K-th value; bowed load / save FILE,
+ *                                bowed defaults, bowed only MASK (the sections heard: 1 celli, 6 violas, 8 + 16 violins, 32 basses)
+ *   intensity X                  the Bowed players' vibrato intensity 0..100 (its width and how soon), -1 as the dynamic
+ *   setting I V                  setting I (the sound's parameters, then the Live pages': ui.c) as the editor sets it;
+ *                                settings prints them all
  *   peakreset                    restart the output peak (expect peak_db_min / peak_db_max)
  *   shot FILE.png                save the screen
  *   leds                         print the lit buttons and keys
@@ -160,6 +166,8 @@ int plat_store_load(uint32_t obj, void *dst, uint32_t max)
     return n;
 }
 int plat_store_held(void) { return 0; }
+static int restart_due;
+void plat_restart(void) { restart_due = 1; }   /* (run_ms: as "reboot", once the frame is drawn and let go of) */
 int plat_store_save(uint32_t obj, const void *src, uint32_t len)
 {
     if (obj >= OBJ_NOBJ || len > PLAT_STORE_MAX)
@@ -418,6 +426,12 @@ static void run_ms(uint32_t ms)
         if (now_ms >= ui_due) {
             ui_due = now_ms + 16;
             ui_frame();
+            if (restart_due && ui.ver_drawn && !held_btn) {   /* a soft restart, once the hands are off (as on the
+                                                            * FM-1): the flash kept, everything else afresh */
+                restart_due = 0;
+                memset(&proj, 0, sizeof proj);
+                boot();
+            }
         } else {
             ui_input_only();
         }
@@ -452,7 +466,16 @@ static int expect(const char *what, const char *val)
     int got;
     if (!strcmp(what, "restore"))                  /* the restore's answer: 0 waiting, 1 yes, 2 no (then asks no more) */
         got = ui_restore_answer();
-    else if (!strcmp(what, "playing"))
+    else if (!strncmp(what, "bowed:", 6)) {        /* bowed:NAME[@K]: the Bowed table's value x 1000 */
+        char nm[64] = {0}, *at;
+        int k = 0;
+        snprintf(nm, sizeof nm, "%.63s", what + 6);
+        if ((at = strchr(nm, '@')) != 0) {
+            *at = 0;
+            k = atoi(at + 1);
+        }
+        got = (int)lroundf(1000.0f * dr_bowed_get(dr_bowed_key(nm), k));
+    } else if (!strcmp(what, "playing"))
         got = ui.playing;
     else if (!strcmp(what, "snap"))                /* the Live pages' settings: Snap, the chords' Keys (0 P), the arp's
                                                     * tempo, the knobs' page */
@@ -497,6 +520,8 @@ static int expect(const char *what, const char *val)
         got = keymap_on();
     else if (!strcmp(what, "mtime"))              /* Gesture time, 0..100 (PRESETS; 50 as set, higher slower) */
         got = proj.mtime;
+    else if (!strcmp(what, "build_screen"))       /* the build's screen (GLO held a second) showing */
+        got = ui.ver_drawn;
     else if (!strcmp(what, "dirty"))
         got = ui.dirty;
     else if (!strcmp(what, "loop"))                /* the motion loop: 0 idle, 1 recording, 2 playing */
@@ -572,6 +597,8 @@ static int expect(const char *what, const char *val)
         got = proj.tun_off[atoi(what + 6) % 3];
     else if (!strncmp(what, "mtime", 5))          /* Macro time (PRESETS), 0..100 */
         got = proj.mtime;
+    else if (!strncmp(what, "setting", 7))        /* settingN: setting N (ui.c's ui_setting_get) */
+        got = ui_setting_get(atoi(what + 7));
     else if (!strncmp(what, "par", 3))            /* parN: parameter N (drone.h) */
         got = proj.par[atoi(what + 3)];
     else if (!strncmp(what, "mpitch", 6))         /* mpitchG: group G's pitch move by the macros now, in cents */
@@ -611,6 +638,69 @@ static int expect(const char *what, const char *val)
 }
 
 #ifndef OM_WEB
+/* the Bowed table (bowed NAME[@K] V..; load FILE; save FILE; defaults; only MASK): 0 ok */
+extern int dr_bowed_only;
+static int bowed_cmd(const char *ln, int lineno)
+{
+    char w[64] = {0}, f[256] = {0};
+    int n = 0, key, k = 0, i;
+    if (sscanf(ln, "%63s%n", w, &n) < 1)
+        return 0;
+    ln += n;
+    if (!strcmp(w, "defaults")) {
+        bowed_reset();
+        return 0;
+    }
+    if (!strcmp(w, "only")) {
+        dr_bowed_only = atoi(ln);
+        return 0;
+    }
+    if (!strcmp(w, "load") || !strcmp(w, "save")) {
+        FILE *fp;
+        char l2[4096];
+        if (sscanf(ln, "%255s", f) < 1 || !(fp = fopen(f, w[0] == 'l' ? "r" : "w"))) {
+            printf("line %d: bowed %s: can't open %s\n", lineno, w, f);
+            return 1;
+        }
+        if (w[0] == 'l') {
+            while (fgets(l2, sizeof l2, fp))
+                if (l2[0] != '#' && bowed_cmd(l2, lineno)) {
+                    fclose(fp);
+                    return 1;
+                }
+        } else
+            for (key = 0; key < dr_bowed_nkeys(); key++) {
+                fprintf(fp, "%s", dr_bowed_name(key));
+                for (i = 0; i < dr_bowed_len(key); i++)
+                    fprintf(fp, " %.9g", (double)dr_bowed_get(key, i));
+                fputc('\n', fp);
+            }
+        fclose(fp);
+        return 0;
+    }
+    {
+        char *at = strchr(w, '@');
+        if (at) {
+            *at = 0;
+            k = atoi(at + 1);
+        }
+    }
+    if ((key = dr_bowed_key(w)) < 0) {
+        printf("line %d: bowed: no %s\n", lineno, w);
+        return 1;
+    }
+    for (;;) {
+        float v;
+        if (sscanf(ln, "%f%n", &v, &n) < 1)
+            break;
+        ln += n;
+        if (bowed_edit(key, k++, v)) {
+            printf("line %d: bowed %s: past its %d values\n", lineno, w, dr_bowed_len(key));
+            return 1;
+        }
+    }
+    return 0;
+}
 int main(int argc, char **argv)
 {
     FILE *sc;
@@ -747,6 +837,29 @@ int main(int argc, char **argv)
         } else if (!strcmp(cmd, "padkind")) {       /* padkind K: the pad Thickness brings in (dr_pad_kind) */
             dr_pad_kind(atoi(a));
             run_ms(1);
+        } else if (!strcmp(cmd, "bowed")) {         /* bowed NAME[@K] V..: the Bowed table's NAME (its K-th value on,
+                                                    * a table's), "bowed load FILE" such lines, "bowed save FILE" all
+                                                    * of it, "bowed defaults", "bowed only MASK" the sections heard */
+            if (bowed_cmd(line + 5, lineno))
+                return 2;
+            ui_mark_dirty();                        /* (as the editor's changes: saved by themselves) */
+            run_ms(1);
+        } else if (!strcmp(cmd, "intensity")) {     /* intensity X: the Bowed players' vibrato intensity 0..100, -1 as the dynamic */
+            dr_bowed_intensity(atoi(a) < 0 ? -1.0f : 0.01f * (float)atoi(a));
+            run_ms(1);
+        } else if (!strcmp(cmd, "settings")) {      /* settings: print every setting, as the editor reads them */
+            int i, lo, hi, def, kind;
+            for (i = 0; i < ui_setting_n(); i++) {
+                const char *nm = "";
+                char tx[20];
+                kind = ui_setting_info(i, &nm, &lo, &hi, &def);
+                ui_setting_text(i, ui_setting_get(i), tx);
+                printf("setting %d %s%s %d..%d default %d: %d \"%s\"\n", i, kind ? "Live " : "", nm, lo, hi, def,
+                       ui_setting_get(i), tx);
+            }
+        } else if (!strcmp(cmd, "setting")) {       /* setting I V: setting I (ui.c's ui_setting_set, the editor's) to V */
+            ui_setting_set(atoi(a), atoi(b));
+            run_ms(1);
         } else if (!strcmp(cmd, "savecut")) {      /* savecut 1: a save cuts an audio block, as on the FM-1 */
             save_cut = atoi(a);
         } else if (!strcmp(cmd, "phones"))         /* phones 1: headphones in (the Speaker cut out) */
@@ -758,6 +871,9 @@ int main(int argc, char **argv)
             uint32_t cin = s >= 0xF0 ? 0x0F : s >> 4;
             min_t[mi_w % MQ] = now_ms * 1000u;
             min_q[mi_w++ % MQ] = cin | s << 8 | d1 << 16 | d2 << 24;
+        } else if (!strcmp(cmd, "expr")) {           /* expr N: ALGORITHM, the expression, at N (-100..100) on what it's
+                                                      * aimed at, exactly (MIDI CC 1's steps are 1.6) */
+            live_expr_set(atoi(a), 0);
         } else if (!strcmp(cmd, "clock")) {          /* clock BPM [JITTER_MS]: MIDI clock in from now (0: stop) */
             clk_bpm = atof(a);
             clk_jit = b[0] ? atof(b) : 0.0;

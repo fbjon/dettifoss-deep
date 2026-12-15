@@ -70,7 +70,8 @@ class FakeFM1:
     """a MIDI backend with one FM-1 on it"""
 
     def __init__(self, image, identity="FM-1_015", name="FM-1", unplug_after=None, after_write="FM-1_900",
-                 stall_after=None, bad_addr=None, stored=None, nobj=8, safe=False, answer="sel", build=None):
+                 stall_after=None, bad_addr=None, stored=None, nobj=8, safe=False, answer="sel", build=None, resets=False):
+        self.resets = resets                  # 0x7D, the factory reset (Dettifoss Deep)
         self.build = build                    # the firmware's name for its build; None: a firmware without one
         self.image, self.unplug_after, self.after_write = image, unplug_after, after_write
         self.stored = stored                  # Niagara Drift's objects {obj: bytes}; None: no backup commands
@@ -108,9 +109,17 @@ class FakeFM1:
 
     def nd(self, d):                          # Niagara Drift's backup / restore (main_fm1.c backup_cmd)
         u = I.unpack7(d[1:-1])
-        if self.stored is None or len(u) < 7 or u[:2] != b"\x00\x59" or not 0x70 <= u[2] <= 0x75:
+        if self.stored is None or len(u) < 7 or u[:2] != b"\x00\x59" or not (0x70 <= u[2] <= 0x75 or u[2] == 0x7D):
             return False
         cmd, b = u[2], u[6:-1]
+        if cmd == 0x7D:                       # the factory reset: everything but the calibration erased, a restart
+            if not self.resets:
+                return True                   # a firmware without it: no answer
+            if b == b"ERASE":
+                self.stored = {k: v for k, v in self.stored.items() if k == 1}
+                self.restarted += 1
+            self.tx(I.nd_msg(0x7D, bytes([0 if b == b"ERASE" else 1])))
+            return True
         if cmd == 0x70:
             if b[0] >= self.nobj:
                 return True                   # an object it doesn't know: no answer (main_fm1.c)
@@ -430,9 +439,36 @@ def backups():
     ok(rc != 0 and "not a backup file" in err, "--restore of a file that isn't a backup: refused")
 
 
+def resets():
+    image = I.logical_image(package())
+    objs = {0: b"proj", 1: b"panel-cal", 3: b"bank C", 4: b"song"}
+    old = I.BACKUP_DIR
+    I.BACKUP_DIR = str(TMP / "reset")
+    try:
+        dev = FakeFM1(image, identity="FM-1_800", stored=dict(objs), resets=True)
+        rc, out, err = cli(["--reset"], dev, answer=False)
+        ok(rc == 1 and dev.stored == objs and not (TMP / "reset").exists(), "--reset: answer no -> nothing erased")
+        rc, out, err = cli(["--reset", "--yes"], dev)
+        saved = list((TMP / "reset").glob("*.json"))
+        ok(rc == 0 and dev.stored == {1: b"panel-cal"} and dev.restarted == 1 and "erased" in out,
+           "--reset: everything erased but the calibration, and a restart")
+        ok(len(saved) == 1 and I.read_backup(str(saved[0])) == {0: b"proj", 2: b"", 3: b"bank C", 4: b"song",
+                                                                  5: b"", 6: b"", 7: b""},
+           "... after a backup of what it had")
+        dev = FakeFM1(image, identity="FM-1_800", stored=dict(objs))
+        rc, out, err = cli(["--reset", "--yes", "--no-backup"], dev)
+        ok(rc == 6 and dev.stored == objs and "can't reset" in err, "--reset on a firmware without it: refused")
+    finally:
+        I.BACKUP_DIR = old
+    dev = FakeFM1(image, identity="FM-1_800", stored=dict(objs))
+    rc, out, err = cli(["--restart"], dev)
+    ok(rc == 0 and dev.restarted == 1 and dev.stored == objs, "--restart: a restart, nothing changed")
+
+
 wire()
 installs()
 backups()
+resets()
 errors()
 against_js()
 shutil.rmtree(TMP, ignore_errors=True)

@@ -1,0 +1,246 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM-1 block parts</title>
+<style>
+  :root { --bg: #f4f3ef; --fg: #1c1c1f; --dim: #6a6a72; --card: #ffffff; --line: #d9d7d0; --hi: #1f7a4a; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --fg: #ececf0; --dim: #9a9aa4; --card: #202024; --line: #34343a; --hi: #6fd69a; --bad: #ff8a80; }
+  }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 4px 0; }
+  p { margin: 6px 0; color: var(--dim); max-width: 640px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; max-width: 608px; }
+  label { display: flex; gap: 10px; align-items: baseline; margin: 6px 0; }
+  label small { color: var(--dim); }
+  input[type=number] { font: inherit; width: 5em; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line);
+                       background: var(--bg); color: var(--fg); }
+  button { font: inherit; font-weight: 600; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--line);
+           background: var(--fg); color: var(--bg); cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.light { background: var(--card); color: var(--fg); padding: 8px 12px; }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+  #status { min-height: 1.4em; }
+  #status.bad { color: var(--bad); }
+  #status.ok { color: var(--hi); }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 8px 0;
+        font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-x: auto; white-space: pre; }
+  #log { color: var(--dim); background: none; border: none; padding: 0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FM-1 block parts</h1>
+  <p>Where each audio block's time goes, part by part, on both cores: tools/fm1_parts.py in a page. It needs a
+     profiling build (<code>OM_PROF=1 ./build.sh</code>). Use Chrome, opened from this file or http://localhost, and
+     allow MIDI with SysEx when asked.</p>
+  <div class="card">
+    <label><input type="number" id="secs" value="30" min="1" max="3600" step="1"> seconds of playing</label>
+    <label><input type="checkbox" id="idle"> <span>Second core idle <small>(the pad isn't handed to it and is silent: the first
+      core's parts without the second reading the flash beside it)</small></span></label>
+    <label><input type="checkbox" id="nobudget"> <span>Without Bowed's budget <small>(with it, the quietest held old notes, then
+      rough stroke starts, then players letting go are dropped past it)</small></span></label>
+    <div class="buttons">
+      <button id="go">Connect and measure</button>
+      <button id="stop" class="light" disabled>Stop now and read</button>
+    </div>
+  </div>
+  <p id="status"></p>
+  <div class="buttons"><button id="copy" class="light" disabled>Copy the result</button></div>
+  <pre id="out">(the result shows here)</pre>
+  <pre id="log"></pre>
+</main>
+<script>
+"use strict";
+const PORT_RE = /fm-1|felucca|ota|composite|sinco|usb-midi/i;   /* (as tools/fm1_install.py: never probe other gear) */
+const PARTS = [   /* as tools/fm1_parts.py */
+  [0, "first", "the block's frame, the rest of it (fade, mix-in, counts)"],
+  [12, "first", "  commands and macros"],
+  [13, "first", "  the pad's controls (pad_follow)"],
+  [14, "first", "  the hand-over"],
+  [15, "first", "  the LFOs"],
+  [1, "first", "the drones"],
+  [3, "first", "the lead and the arp"],
+  [4, "first", "the effects"],
+  [5, "first", "waiting for the second core"],
+  [6, "first", "after it: the pad's copy, feedback, low cuts, output"],
+  [7, "first", "the first core's whole render"],
+  [8, "second", "the second core's whole job"],
+  [9, "second", "  the bodies"],
+  [10, "second", "  the shared width and diffusion"],
+  [11, "second", "  the sends"],
+];
+const COUNTS = [
+  [16, "Bowed players' work asked (units: 53 a player, +27 rough start, +26 turn, +22 held old note)"],
+  [19, "  done, after the budget"],
+  [17, "strokes begun"],
+  [18, "blocks with the macros recomputed (average: the share of blocks)"],
+];
+const N = 20;   /* four rows of N words (average, longest, longest render, longest job), then a header */
+
+function pack7(data) {
+  const out = []; let acc = 0, nb = 0;
+  for (const b of data) { acc |= b << nb; nb += 8; while (nb >= 7) { out.push(acc & 0x7F); acc >>= 7; nb -= 7; } }
+  if (nb) out.push(acc & 0x7F);
+  return out;
+}
+function unpack7(s) {
+  const out = []; let acc = 0, nb = 0;
+  for (const b of s) { acc |= (b & 0x7F) << nb; nb += 7; while (nb >= 8) { out.push(acc & 0xFF); acc >>= 8; nb -= 8; } }
+  return out;
+}
+function query(cmd, body) {
+  const sum = body.reduce((a, b) => a + b, 0);
+  return [0xF0, ...pack7([0x00, 0x59, cmd, body.length, 0, 0, ...body, ~sum & 0xFF]), 0xF7];
+}
+/* a reply: 00 59 cmd, three more, 32 bytes, their checksum (0x77: 8 words, little-endian; 0x76: the build's name) */
+function parse(msg) {
+  if (msg.length < 3 || msg[0] !== 0xF0 || msg[msg.length - 1] !== 0xF7) return null;
+  const d = unpack7(msg.slice(1, -1));
+  if (d.length !== 39 || d[0] !== 0x00 || d[1] !== 0x59) return null;
+  let sum = 0;
+  for (let i = 6; i < 38; i++) sum += d[i];
+  if ((~sum & 0xFF) !== d[38]) return null;
+  return { cmd: d[2], b: d.slice(6, 38) };
+}
+function words(b) {
+  const w = [];
+  for (let i = 0; i < 8; i++) w.push((b[4 * i] | b[4 * i + 1] << 8 | b[4 * i + 2] << 16 | b[4 * i + 3] << 24) >>> 0);
+  return w;
+}
+const f0 = (x, n) => Math.round(x).toString().padStart(n);
+function report(ws, secs, build) {
+  const hdr = ws.slice(4 * N, 4 * N + 7);
+  if (hdr[6] !== N) throw new Error("the reply's layout isn't this page's (an older profiling build?)");
+  const avg = ws.slice(0, N), peak = ws.slice(N, 2 * N), top = ws.slice(2 * N, 3 * N), top2 = ws.slice(3 * N, 4 * N);
+  const [n, fl, maxUs, late, waitUs] = hdr;
+  const L = [];
+  L.push(`measured ${secs} s` + (fl & 1 ? " with the second core idle (the pad silent)" : "") + (fl & 2 ? " without Bowed's budget" : ""));
+  L.push("build     " + (build || "(this firmware does not say)"));
+  L.push(`blocks    ${n} measured` + (fl & 1 ? " (second core idle)" : "") + (fl & 2 ? " (no budget)" : ""));
+  L.push(`since the start: longest block ${maxUs} us of 5804, late ${late}, the first core waited ${waitUs} us at most`);
+  L.push("");
+  L.push("part".padEnd(60) + " " + "average".padStart(9) + " " + "longest".padStart(9) + " " + "in longest render".padStart(18) + " " + "in longest job".padStart(15));
+  for (const [k, core, name] of PARTS) {
+    if (core === "second" && k === 8) L.push("");
+    L.push(`${name.padEnd(60)} ${f0(avg[k] / 10, 7)} us ${f0(peak[k] / 10, 7)} us ${f0(top[k] / 10, 15)} us ${f0(top2[k] / 10, 12)} us`);
+  }
+  L.push("");
+  for (const [k, name] of COUNTS)
+    L.push(`${name.padEnd(88)} ${(avg[k] / 100).toFixed(2).padStart(9)} avg ${String(peak[k]).padStart(7)} most ${String(top[k]).padStart(6)} ${String(top2[k]).padStart(6)}`);
+  L.push("");
+  L.push("(us of the 5,804 us block; longest is each part's own longest, not all in one block; the last two columns");
+  L.push(" are the first core's longest render and the second core's longest job, part by part)");
+  return L.join("\n");
+}
+if (typeof module !== "undefined") module.exports = { pack7, unpack7, parse, words, query, report, N };
+
+if (typeof document !== "undefined") {
+  const $ = (id) => document.getElementById(id);
+  const say = (t, cls) => { $("status").textContent = t; $("status").className = cls || ""; };
+  const log = (t) => { $("log").textContent += t + "\n"; };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let out = null, waiter = null, stopNow = null, busy = false;
+
+  function onMsg(ev) {
+    const r = parse(Array.from(ev.data));
+    if (r && waiter && waiter.want(r)) { const f = waiter.res; waiter = null; f(r.b); }
+  }
+  async function ask(cmd, body, want, tries) {
+    for (let i = 0; i < tries; i++) {   /* (the first query after the port opens is often lost) */
+      const got = new Promise((res) => { waiter = { res, want }; setTimeout(() => res(null), 1000); });
+      out.send(query(cmd, body));
+      const b = await got;
+      waiter = null;
+      if (b) return b;
+    }
+    return null;
+  }
+  async function prof(body) {
+    const b = await ask(0x77, body, (r) => r.cmd === 0x77, 3);
+    if (!b) throw new Error("no reply from the FM-1 (a build without OM_PROF?)");
+    return words(b);
+  }
+  async function buildName() {           /* as tools/fm1_install.py's nd_build: 31 characters a page */
+    let name = [];
+    for (let pg = 0; pg < 4; pg++) {
+      const b = await ask(0x76, [pg], (r) => r.cmd === 0x76 && r.b[0] === pg, 2);
+      if (!b) return null;
+      name.push(...b.slice(1));
+      if (b.slice(1).includes(0)) break;
+    }
+    const end = name.indexOf(0);
+    return String.fromCharCode(...(end < 0 ? name : name.slice(0, end)));
+  }
+  async function connect() {
+    if (out) return;
+    if (!navigator.requestMIDIAccess) throw new Error("Web MIDI is not available here. Use Chrome, from this file or http://localhost.");
+    let access;
+    try { access = await navigator.requestMIDIAccess({ sysex: true }); }
+    catch (e) { throw new Error("MIDI permission was refused: " + e.message); }
+    const ins = [...access.inputs.values()], outs = [...access.outputs.values()];
+    log("inputs: " + (ins.map((p) => p.name).join(", ") || "none"));
+    log("outputs: " + (outs.map((p) => p.name).join(", ") || "none"));
+    const fmIns = ins.filter((p) => PORT_RE.test(p.name || ""));
+    out = outs.find((p) => PORT_RE.test(p.name || "")) || null;
+    if (!out || !fmIns.length) { out = null; throw new Error("No FM-1 found. Check the cable and that the FM-1 is on."); }
+    for (const p of fmIns) p.onmidimessage = onMsg;
+    log("using " + out.name);
+  }
+  async function measure() {
+    if (busy) return;
+    busy = true;
+    $("go").disabled = true;
+    try {
+      const secs = Math.max(1, Math.round(Number($("secs").value) || 30));
+      const idle = $("idle").checked, budget = !$("nobudget").checked;
+      await connect();
+      const flags = (idle ? 1 : 0) | (budget ? 0 : 2);
+      await prof([0, flags]);
+      $("stop").disabled = false;
+      const t0 = Date.now();
+      await new Promise((res) => {
+        stopNow = res;
+        const tick = () => {
+          const left = secs - (Date.now() - t0) / 1000;
+          if (left <= 0 || !stopNow) { res(); return; }
+          say(`Measuring${idle ? " with the second core idle (the pad silent)" : ""}${budget ? "" : " without Bowed's budget"}: play now. ${Math.ceil(left)} s left.`);
+          setTimeout(tick, 200);
+        };
+        tick();
+      });
+      stopNow = null;
+      $("stop").disabled = true;
+      const took = Math.round((Date.now() - t0) / 1000);
+      say("Reading…");
+      const ws = [];
+      for (let p = 0; p < Math.floor((4 * N + 8 + 7) / 8); p++) ws.push(...await prof([p]));
+      const build = await buildName();
+      $("out").textContent = report(ws, took, build);
+      $("copy").disabled = false;
+      say("Done. Copy the result, or measure again.", "ok");
+    } catch (e) {
+      say(e.message, "bad");
+    } finally {
+      busy = false; stopNow = null;
+      $("go").disabled = false; $("stop").disabled = true;
+    }
+  }
+  async function copy() {
+    const t = $("out").textContent;
+    try { await navigator.clipboard.writeText(t); say("Copied.", "ok"); return; } catch (e) { /* below */ }
+    const r = document.createRange(); r.selectNodeContents($("out"));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    say("Selected: press Ctrl+C or Cmd+C to copy.", "ok");
+  }
+  $("go").addEventListener("click", measure);
+  $("stop").addEventListener("click", () => { if (stopNow) { const f = stopNow; stopNow = null; f(); } });
+  $("copy").addEventListener("click", copy);
+}
+</script>
+</body>
+</html>

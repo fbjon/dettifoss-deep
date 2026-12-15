@@ -1,0 +1,458 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check: the Bowed pad on a hand-written voicing (C, Am, Fm, Gm7, Cm7 twice), 4 s a chord at Snap 25,
+# pp to fff and back, the Hall short and light, no delay. Not a test of its own.
+notips
+phones 1
+tap PLAY
+wait 1500
+tap HOME
+kpage 1
+spin K1 -40
+spin K1 5
+kpage 4
+turn K1 -40
+kpage 0
+set 87 100
+set 62 0
+set 63 18
+set 95 35
+set 64 1
+wait 600
+expr -100
+wav bowed-take.wav
+chord 0 4800 700
+chord 1 6400 300
+chordgo 1 25
+expr -100
+wait 200
+expr -100
+wait 200
+expr -100
+wait 200
+expr -100
+wait 200
+expr -99
+wait 200
+expr -99
+wait 200
+expr -98
+wait 200
+expr -98
+wait 200
+expr -97
+wait 200
+expr -96
+wait 200
+expr -95
+wait 200
+expr -94
+wait 200
+expr -93
+wait 200
+expr -92
+wait 200
+expr -90
+wait 200
+expr -89
+wait 200
+expr -88
+wait 200
+expr -86
+wait 200
+expr -84
+wait 200
+expr -83
+wait 200
+chord 0 4500 700
+chord 1 6000 400
+chordgo 1 25
+expr -81
+wait 200
+expr -79
+wait 200
+expr -77
+wait 200
+expr -75
+wait 200
+expr -73
+wait 200
+expr -71
+wait 200
+expr -68
+wait 200
+expr -66
+wait 200
+expr -64
+wait 200
+expr -61
+wait 200
+expr -59
+wait 200
+expr -56
+wait 200
+expr -54
+wait 200
+expr -51
+wait 200
+expr -48
+wait 200
+expr -45
+wait 200
+expr -43
+wait 200
+expr -40
+wait 200
+expr -37
+wait 200
+expr -34
+wait 200
+chord 0 4100 700
+chord 1 5600 800
+chordgo 1 25
+expr -31
+wait 200
+expr -28
+wait 200
+expr -25
+wait 200
+expr -22
+wait 200
+expr -19
+wait 200
+expr -16
+wait 200
+expr -13
+wait 200
+expr -9
+wait 200
+expr -6
+wait 200
+expr -3
+wait 200
+expr 0
+wait 200
+expr 3
+wait 200
+expr 6
+wait 200
+expr 9
+wait 200
+expr 13
+wait 200
+expr 16
+wait 200
+expr 19
+wait 200
+expr 22
+wait 200
+expr 25
+wait 200
+expr 28
+wait 200
+chord 0 4300 700
+chord 1 5800 700
+chordgo 1 25
+expr 31
+wait 200
+expr 34
+wait 200
+expr 37
+wait 200
+expr 40
+wait 200
+expr 43
+wait 200
+expr 45
+wait 200
+expr 48
+wait 200
+expr 51
+wait 200
+expr 54
+wait 200
+expr 56
+wait 200
+expr 59
+wait 200
+expr 61
+wait 200
+expr 64
+wait 200
+expr 66
+wait 200
+expr 68
+wait 200
+expr 71
+wait 200
+expr 73
+wait 200
+expr 75
+wait 200
+expr 77
+wait 200
+expr 79
+wait 200
+chord 0 4800 700
+chord 1 6300 700
+chordgo 1 25
+expr 81
+wait 200
+expr 83
+wait 200
+expr 84
+wait 200
+expr 86
+wait 200
+expr 88
+wait 200
+expr 89
+wait 200
+expr 90
+wait 200
+expr 92
+wait 200
+expr 93
+wait 200
+expr 94
+wait 200
+expr 95
+wait 200
+expr 96
+wait 200
+expr 97
+wait 200
+expr 98
+wait 200
+expr 98
+wait 200
+expr 99
+wait 200
+expr 99
+wait 200
+expr 100
+wait 200
+expr 100
+wait 200
+expr 100
+wait 200
+chord 0 4800 700
+chord 1 6400 300
+chordgo 1 25
+expr 100
+wait 200
+expr 100
+wait 200
+expr 100
+wait 200
+expr 100
+wait 200
+expr 99
+wait 200
+expr 99
+wait 200
+expr 98
+wait 200
+expr 98
+wait 200
+expr 97
+wait 200
+expr 96
+wait 200
+expr 95
+wait 200
+expr 94
+wait 200
+expr 93
+wait 200
+expr 92
+wait 200
+expr 90
+wait 200
+expr 89
+wait 200
+expr 88
+wait 200
+expr 86
+wait 200
+expr 84
+wait 200
+expr 83
+wait 200
+chord 0 4500 700
+chord 1 6000 400
+chordgo 1 25
+expr 81
+wait 200
+expr 79
+wait 200
+expr 77
+wait 200
+expr 75
+wait 200
+expr 73
+wait 200
+expr 71
+wait 200
+expr 68
+wait 200
+expr 66
+wait 200
+expr 64
+wait 200
+expr 61
+wait 200
+expr 59
+wait 200
+expr 56
+wait 200
+expr 54
+wait 200
+expr 51
+wait 200
+expr 48
+wait 200
+expr 45
+wait 200
+expr 43
+wait 200
+expr 40
+wait 200
+expr 37
+wait 200
+expr 34
+wait 200
+chord 0 4100 700
+chord 1 5600 800
+chordgo 1 25
+expr 31
+wait 200
+expr 28
+wait 200
+expr 25
+wait 200
+expr 22
+wait 200
+expr 19
+wait 200
+expr 16
+wait 200
+expr 13
+wait 200
+expr 9
+wait 200
+expr 6
+wait 200
+expr 3
+wait 200
+expr 0
+wait 200
+expr -3
+wait 200
+expr -6
+wait 200
+expr -9
+wait 200
+expr -13
+wait 200
+expr -16
+wait 200
+expr -19
+wait 200
+expr -22
+wait 200
+expr -25
+wait 200
+expr -28
+wait 200
+chord 0 4300 700
+chord 1 5800 700
+chordgo 1 25
+expr -31
+wait 200
+expr -34
+wait 200
+expr -37
+wait 200
+expr -40
+wait 200
+expr -43
+wait 200
+expr -45
+wait 200
+expr -48
+wait 200
+expr -51
+wait 200
+expr -54
+wait 200
+expr -56
+wait 200
+expr -59
+wait 200
+expr -61
+wait 200
+expr -64
+wait 200
+expr -66
+wait 200
+expr -68
+wait 200
+expr -71
+wait 200
+expr -73
+wait 200
+expr -75
+wait 200
+expr -77
+wait 200
+expr -79
+wait 200
+chord 0 4800 700
+chord 1 6300 700
+chordgo 1 25
+expr -81
+wait 200
+expr -83
+wait 200
+expr -84
+wait 200
+expr -86
+wait 200
+expr -88
+wait 200
+expr -89
+wait 200
+expr -90
+wait 200
+expr -92
+wait 200
+expr -93
+wait 200
+expr -94
+wait 200
+expr -95
+wait 200
+expr -96
+wait 200
+expr -97
+wait 200
+expr -98
+wait 200
+expr -98
+wait 200
+expr -99
+wait 200
+expr -99
+wait 200
+expr -100
+wait 200
+expr -100
+wait 200
+expr -100
+wait 200
+wait 2500
+wavstop
+expect par62 0
+expect par63 18
+expect par95 35
+expect par64 1

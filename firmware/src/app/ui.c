@@ -17,8 +17,8 @@
  *   .. pink) · EDIT Osc (X-Wave, PW), Sub · Drive (Osc/Sub, Drive) · LFO LFO sends (each drone's two sends), Mods
  *   (Speed mod, Source, Delay mod, Cross-mod) · SEQ Partner, Pitch moves · FX Space (Repeats, Mix, Length, Mix),
  *   Details (Drive, Time, Damp, Type) · GLO Setup 1 (Fade, Morph, Scene time),
- *   Setup 2 (Tuning, Tune, Stereo, Pressure) (global); GLO held a second by itself: the build. The top bar shows a dot for each of a
- *   button's pages.
+ *   Setup 2 (Tuning, Tune, Stereo, Pressure) (global); GLO held a second by itself: the build (PLAY there, on a
+ *   build to test: a restart). The top bar shows a dot for each of a button's pages.
  *   OCT- / OCT+    the LFO's Wave I / Wave II (LFO I and II on screen): a tap is the next shape, round and
  *                  round; SEL + OCT the one before; lit while its wave is up
  * White keys: 16 scenes. Tap: recall (every value morphs there over the Scene time; a knob turned stops
@@ -228,6 +228,7 @@ static struct {
     uint8_t gn, gi, glane[32];         /* ... the pages SELECT walks (GPAGE indices), and the one shown */
     int8_t gfrom_job;                  /* ... a job button held: where it was (a peek goes back there) */
     uint8_t gfrom_i, gfrom_view;
+    uint8_t ver_drawn, ver_restart;    /* the build's screen (GLO held) drawn; PLAY on it: restarting */
 } ui;
 static void live_keys(uint32_t keys, uint32_t ch);   /* the Live page (live.c) */
 static void live_preset(int32_t e);
@@ -317,6 +318,7 @@ static void tips_run(void)                             /* each frame: a tip wait
     ui.msg_until = plat_ms() + TIP_MS;
 }
 int ui_dirty(void) { return ui.dirty != 0; }
+void ui_mark_dirty(void) { mark_dirty(); }
 
 static void itoa_u(uint32_t v, char *b)
 {
@@ -2184,7 +2186,15 @@ static void input(void)
         uint32_t m = 1u << i;
         if (!(ch & m))
             continue;
-        if (i == B_HOME && ((btn & m) ? !(btn >> B_SEL & 1u) : ui.hold_btn != B_HOME)) {
+        if (i == B_PLAY && (btn & m) && ui.ver_drawn && !OM_TAGGED) {   /* PLAY on the build's screen (GLO held, a
+                                                        * build to test): saved, then a restart */
+            ui.btn_used |= m | 1u << B_GLO;
+            if (ui.dirty && !plat_store_held())
+                project_save();
+            ui.ver_restart = 1;
+            ui.ver_drawn = 0;                          /* (drawn again, saying so) */
+            plat_restart();
+        } else if (i == B_HOME && ((btn & m) ? !(btn >> B_SEL & 1u) : ui.hold_btn != B_HOME)) {
             if (btn & m)                               /* HOME: the Live page, and on it the chords or the progression */
                 ui.btn_used &= ~m;                     /* (on the let-go, unless HOME + PLAY used it) */
             else if (!(ui.btn_used & m))
@@ -2964,6 +2974,113 @@ static void draw_splash(uint32_t t0)
 #include "look.c"                             /* 0.3's new look: every page, the header, the key map */
 #include "live.c"                             /* the Live page: chords on the keys */
 
+/* ------------------------------------------------------------ settings --- */
+/* Every setting by number, for a page on the computer (main_fm1.c's SysEx 0x6C, web/fm1-sound.html): the sound's
+ * parameters (dr_param_info), then the Live pages' (the project's pl). Each is a whole number in its range, set as a
+ * knob sets it and saved with the project; a parameter's default is the Preset's last chosen on the Live page. */
+#include <stddef.h>
+typedef struct {
+    const char *name;
+    uint8_t at, sgn;                           /* its byte in player_t, signed */
+    int16_t lo, hi, def;                       /* (the defaults: project.c's player_defaults) */
+} pset_t;
+#define PSET(n, f, s, lo, hi, def) {n, (uint8_t)offsetof(player_t, f), s, lo, hi, def}
+static const pset_t PSET_T[] = {
+    PSET("Snap", snap, 0, 0, 100, 50), PSET("Dip", dip, 0, 0, 100, 0), PSET("Keys", mode, 0, 0, LV_NMODE - 1, 0),
+    PSET("Way", hold, 0, 0, 1, 0), PSET("Height", height, 1, LV_H_LO, LV_H_HI, 72),
+    PSET("Spread", spread, 1, 0, LV_S_HI, 12), PSET("Chord oct", oct, 1, -1, 1, 0), PSET("Lead oct", loct, 1, -1, 1, 0),
+    PSET("Arp tempo", abpm, 0, DR_ARP_BPM_MIN, DR_ARP_BPM_MAX, 90), PSET("Arp div", adiv, 0, 0, DR_ARP_NDIV - 1, 1),
+    PSET("Arp pattern", apat, 0, 0, DR_ARP_NPAT - 1, 0), PSET("Arp length", alen, 0, 0, 100, 40),
+    PSET("Lead sound", lsnd, 0, 0, DR_LEAD_KINDS, 0), PSET("Lead glide", lglide, 0, 0, LV_GLIDE_HI, 7),
+    PSET("Lead vibrato", lvib, 0, 0, 200, 100), PSET("Lead press", lpress, 0, 0, 200, 100),
+    PSET("Mix drones", mix[0], 1, -LV_MIX_OFF, 6, 0), PSET("Mix pad", mix[1], 1, -LV_MIX_OFF, 6, 0),
+    PSET("Mix lead", mix[2], 1, -LV_MIX_OFF, 6, 0), PSET("Mix arp", mix[3], 1, -LV_MIX_OFF, 6, 0),
+    PSET("Expression", ex[0], 1, -100, 100, 0), PSET("Expr lead", ex[1], 1, -100, 100, 0),
+    PSET("Expr aim", etg, 0, 0, LV_EX_N - 1, 0),
+};
+#define NPSET ((int)(sizeof PSET_T / sizeof PSET_T[0]))
+_Static_assert(DR_NPARAMS + NPSET <= 255, "a setting's number in one byte (main_fm1.c's 0x6C)");
+
+int ui_setting_n(void) { return DR_NPARAMS + NPSET; }
+int ui_setting_preset(void) { return lv.preset; }
+int ui_setting_info(int i, const char **name, int *lo, int *hi, int *def)   /* 0 parameter, 1 the Live pages', -1 none */
+{
+    if (i >= 0 && i < DR_NPARAMS) {
+        const dr_param_t *d = dr_param_info(i);
+        *name = d->name;
+        *lo = d->lo;
+        *hi = d->hi;
+        *def = lv.preset < NPRESETS ? preset_value(lv.preset, i) : d->def;
+        return 0;
+    }
+    if (i < DR_NPARAMS || i >= DR_NPARAMS + NPSET)
+        return -1;
+    i -= DR_NPARAMS;
+    *name = PSET_T[i].name;
+    *lo = PSET_T[i].lo;
+    *hi = PSET_T[i].hi;
+    *def = PSET_T[i].def;
+    return 1;
+}
+int ui_setting_get(int i)
+{
+    const uint8_t *b = (const uint8_t *)&proj.pl;
+    if (i >= 0 && i < DR_NPARAMS)
+        return proj.par[i];
+    if (i < DR_NPARAMS || i >= DR_NPARAMS + NPSET)
+        return 0;
+    i -= DR_NPARAMS;
+    return PSET_T[i].sgn ? (int)(int8_t)b[PSET_T[i].at] : (int)b[PSET_T[i].at];
+}
+void ui_setting_set(int i, int v)
+{
+    if (i >= 0 && i < DR_NPARAMS) {
+        param_set(i, v);
+        return;
+    }
+    if (i < DR_NPARAMS || i >= DR_NPARAMS + NPSET)
+        return;
+    i -= DR_NPARAMS;
+    v = v < PSET_T[i].lo ? PSET_T[i].lo : v > PSET_T[i].hi ? PSET_T[i].hi : v;
+    ((uint8_t *)&proj.pl)[PSET_T[i].at] = (uint8_t)v;
+    live_apply();
+    mark_dirty();
+}
+void ui_setting_text(int i, int v, char *b)   /* as the screen says it (20 bytes) */
+{
+    static const char *const KEYS[LV_NMODE] = {"P", "Q", "R"}, *const NOTE[12] = {"C", "C#", "D", "D#", "E", "F",
+                                                                                     "F#", "G", "G#", "A", "A#", "B"};
+    const char *t = 0;
+    char *q = b;
+    if (i >= 0 && i < DR_NPARAMS) {
+        dr_param_text(i, v, b);
+        return;
+    }
+    switch (i - DR_NPARAMS) {
+    case 2: t = KEYS[v % LV_NMODE]; break;
+    case 3: t = v ? "HOLD" : "REST"; break;
+    case 4: scopy(b, NOTE[v % 12]); itoa_u((uint32_t)(v / 12 - 1), lv_end(b)); return;
+    case 9: t = ARP_DIV_NAME[v % DR_ARP_NDIV]; break;
+    case 10: scopy(b, ARP_KIND_NAME[v / DR_ARP_NOCT % DR_ARP_NKIND]); scat(b, ARP_OCT_NAME[v % DR_ARP_NOCT]); return;
+    case 12: t = v ? LEAD_NAME[(v - 1) % DR_LEAD_KINDS] : "Preset's"; break;
+    case 16: case 17: case 18: case 19:
+        if (v <= -LV_MIX_OFF)
+            t = "off";
+        break;
+    case 22: t = LV_EX_NAME[v % LV_EX_N]; break;
+    default: break;
+    }
+    if (t) {
+        scopy(b, t);
+        return;
+    }
+    if (v < 0) {
+        *q++ = '-';
+        v = -v;
+    }
+    itoa_u((uint32_t)v, q);
+}
+
 /* ------------------------------------------------------ screen reader --- */
 /* The screen as text for a screen reader on the computer (announce.c, Charles Vestal's fm1-reader; issue #87): a page
  * once it settles, with its knobs; a knob's value as it turns; the banners as they show; PLAY and stop; the sound
@@ -3724,11 +3841,10 @@ static void draw_remote(void)
  * version and the build's own name (app.h's OM_BUILD: git describe, and a one-off build's tag), till it's let go;
  * then the page it peeked, back where it was, as any hold of GLO */
 #define VER_HOLD_MS 1000u
-static uint8_t ver_drawn;
 static int ver_wanted(void)
 {
-    return ui.hold_btn == B_GLO && ui.btn == 1u << B_GLO && !ui.keys && !ui.hold_turned &&
-           plat_ms() - ui.hold_t >= VER_HOLD_MS;
+    return ui.ver_restart || (ui.hold_btn == B_GLO && ui.btn == 1u << B_GLO && !ui.keys && !ui.hold_turned &&
+                              plat_ms() - ui.hold_t >= VER_HOLD_MS);
 }
 static int32_t ver_lines(const felucca_font_t *f, int32_t y, const char *s, uint16_t c)   /* s across lines at
                                                         * spaces (a word too wide: where it reaches); the last y */
@@ -3760,9 +3876,9 @@ static __attribute__((noinline)) void draw_version(void)   /* (its buffers off t
 {
     char v[24], *q = scopy(v, "version ");
     const char *p = OM_VERSION;
-    if (ver_drawn)
+    if (ui.ver_drawn)
         return;
-    ver_drawn = 1;
+    ui.ver_drawn = 1;
     for (; *p && q < v + sizeof v - 1; p++)
         *q++ = (char)(*p >= 'A' && *p <= 'Z' ? *p + 32 : *p);
     *q = 0;
@@ -3775,6 +3891,11 @@ static __attribute__((noinline)) void draw_version(void)   /* (its buffers off t
     cv_begin(240, 120, LK_BG);
     text_c(120, 12, &LK_F_SMALL, "build", LK_LABEL);
     ver_lines(&LK_F_SOUND, 36, OM_BUILD, LK_WHITE);
+    if (ui.ver_restart)
+        text_c(120, 100, &LK_F_SMALL, "restarting", LK_WHITE);
+    else if (!OM_TAGGED)                               /* a build to test: a restart, as at power-on (to bring back
+                                                        * what only shows after one) */
+        text_c(120, 100, &LK_F_SMALL, "PLAY restarts", LK_LABEL);
     cv_blit(0, 120);
     sp_msg("DETTIFOSS DEEP", v);
 }
@@ -3814,8 +3935,8 @@ void ui_frame(void)
         ui.frame++;
         return;
     }
-    if (ver_drawn) {                                                  /* the build shown: every band drawn afresh */
-        ver_drawn = 0;
+    if (ui.ver_drawn) {                                               /* the build shown: every band drawn afresh */
+        ui.ver_drawn = 0;
         ui.sig[0] = ui.sig[1] = ui.sig[2] = 0;
         lcd_fill(0, 0, 240, 240, LK_BG);
     }

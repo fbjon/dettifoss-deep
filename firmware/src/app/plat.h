@@ -41,6 +41,7 @@ void plat_midi_out(uint32_t pkt);      /* queue one (audio ISR or main loop) */
 int plat_store_load(uint32_t obj, void *dst, uint32_t max);   /* bytes loaded, < 0 = none / bad */
 int plat_store_save(uint32_t obj, const void *src, uint32_t len);   /* 0 = ok; -10 held (a restore coming) */
 int plat_store_held(void);             /* 1: a restore from USB is staged, saves wait (it restarts after) */
+void plat_restart(void);               /* a soft restart, as at power-on (in a moment: the screen drawn first) */
 #define PLAT_STORE_MAX 3840u           /* bytes per object */
 void *plat_store_buf(void);            /* the store's own buffer, PLAT_STORE_MAX bytes, 4-aligned: a load into it is in
                                         * place (no second copy in RAM); the next store call reuses it */

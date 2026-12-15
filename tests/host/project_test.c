@@ -28,6 +28,7 @@ int plat_store_save(uint32_t obj, const void *src, uint32_t len)
     store_n[obj] = (int)len;
     return 0;
 }
+int plat_store_held(void) { return 0; }
 
 #include "../../firmware/src/app/project.c"
 
@@ -69,6 +70,8 @@ static void check(const char *what, int ok)
 int main(void)
 {
     memset(store_n, 0, sizeof store_n);
+    dr_init();                                 /* (the engine's tables as at the start: the Bowed table saves only its
+                                                * changes) */
     check("nothing saved: the defaults", project_load() == -1 && proj.format == 49u && PROJ_FORMAT == 49u &&
                                              proj.bank == BANK_PRESETS && proj.mtime == MTIME_DEF);
     proj.bank = 0;

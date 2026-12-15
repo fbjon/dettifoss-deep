@@ -92,6 +92,9 @@ static void c2_pad_job(uint32_t arg)                /* on CPU1, from the flash *
         c2_job.max_us = us;
 }
 
+#if OM_PROF
+static uint32_t prof_tick(void) { return fm1_ticks(); }
+#endif
 static int c2_pad_hand(void)
 {
     c2_pad_t0 = fm1_ticks();
@@ -120,6 +123,10 @@ static void c2_start(void)                          /* power-on, before the audi
     fm1_cpu1_bar_build(id);                         /* a bar a crash set for an earlier build is lifted */
     if (!bootguard.failed && !safe_mode)            /* not after a failed start: one core */
         c2.two = fm1_cpu1_start() == 0;
+#if OM_PROF
+    dr_prof.tpu = FM1_TICKS_PER_US;
+    dr_prof.tick = prof_tick;
+#endif
     dr_pad_hooks(c2_pad_hand, c2_pad_wait);         /* on one core too: the hand-over fails, and the pad's voices
                                                      * rest (they don't fit beside the drones on the first core) */
 }
@@ -315,6 +322,41 @@ static void enter_uboot(const char *why)
     fm1_delay_ms(30);
     bootguard.pending = 0;                          /* intentional reset: not a failed boot */
     fm1_enter_uboot();
+}
+
+/* FACTORY RESET: SEL + SAVE held (and nothing else) while it's switched on. It asks first: PLAY erases the sound, the
+ * scene banks and the song, and it starts again as a new FM-1 (the panel's calibration stays: it belongs to the
+ * unit); any other button, or half a minute without one, keeps everything and starts as usual. Over USB,
+ * tools/fm1_install.py --reset (0x7D, below) */
+static __attribute__((noinline)) void factory_reset(void)   /* (out of the start's own frame) */
+{
+    uint32_t t0 = fm1_ms, p;
+    const uint32_t play = 1u << panel.btn[B_PLAY];
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    draw_text_box(0, 18, 240, &FONT_B, "FACTORY RESET", C_HI, 1);
+    draw_text_box(0, 62, 240, &FONT_S, "ERASES THE SOUND,", C_WHITE, 1);
+    draw_text_box(0, 82, 240, &FONT_S, "THE SCENES AND THE SONG.", C_WHITE, 1);
+    draw_text_box(0, 102, 240, &FONT_S, "THE CALIBRATION STAYS.", C_GRAY, 1);
+    draw_text_box(0, 150, 240, &FONT_S, "PLAY: ERASE", C_HI, 1);
+    draw_text_box(0, 172, 240, &FONT_S, "ANY OTHER: KEEP", C_WHITE, 1);
+    while (fm1_in.buttons && fm1_ms - t0 < 30000u)  /* let go first */
+        fm1_wdt_feed();
+    fm1_input_edges(0);
+    t0 = fm1_ms;
+    for (p = 0; !p && fm1_ms - t0 < 30000u;) {
+        fm1_wdt_feed();
+        p = fm1_input_edges(0);
+    }
+    if (p != play) {                                /* kept */
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        return;
+    }
+    fm1_audio_stop();
+    draw_text_box(0, 150, 240, &FONT_S, "ERASING...", C_HI, 1);
+    draw_text_box(0, 172, 240, &FONT_S, plat_store_clear() ? "FLASH ERROR" : "", C_WHITE, 1);
+    fm1_delay_ms(800);
+    bootguard.pending = 0;                          /* meant: not a failed start */
+    fm1_reboot();
 }
 
 /* SAFE MODE: it crashed (or hung) twice while starting. Nothing that makes sound runs: no audio,
@@ -532,6 +574,16 @@ static void backup_cmd(uint32_t cmd, const uint8_t *b, uint32_t n)
         fm1_delay_ms(50);                           /* the reply to the last commit out first */
         bootguard.pending = 0;
         fm1_reboot();
+    } else if (cmd == 0x7Du) {                      /* factory reset (above): "ERASE" -> 0x7D [0 erased, it restarts /
+                                                     * 1 refused (a restore under way) / 2 flash error] */
+        uint8_t code = n == 5u && b[0] == 'E' && b[1] == 'R' && b[2] == 'A' && b[3] == 'S' && b[4] == 'E' &&
+                       !rx_staged && !rx_asking && !rx_restart && !st_hold ? 0u : 1u;
+        if (!code) {
+            fm1_audio_stop();
+            code = plat_store_clear() ? 2u : 0u;
+            rx_restart = fm1_ms + 300u;             /* (rx_run) as a new FM-1: nothing saved but the calibration */
+        }
+        ota_send_msg(0x7D, &code, 1u);
     }
 }
 
@@ -566,10 +618,112 @@ static uint32_t stk_used(const uint32_t *lo, const uint32_t *top)
     return (uint32_t)(top - p) * 4u;
 }
 
+/* THE BOWED TABLE (drone.h's dr_bowed_*), read and set by name; floats as 4 bytes, low first:
+ *   0x6B [0 key]                  -> [0 key keys len_lo len_hi name...] (the table's keys, each one value or more)
+ *   0x6B [1 key k] / [2 key k]    -> [1|2 key k c values...] up to 6 values from k: as now / as the firmware has them
+ *   0x6B [3 key k c values...]    -> [3 key k 0 ok / 1 no such kept_lo kept_hi] set, saved with the song
+ *   0x6B [4]                      -> [4 0 kept_lo kept_hi] all as the firmware has them */
+static void bowed_cmd(const uint8_t *b, uint32_t n)
+{
+    uint8_t r[32];
+    uint32_t i, c = 0u, j;
+    const int key = n >= 2u ? b[1] : -1, k = n >= 3u ? b[2] : 0;
+    r[0] = b[0];
+    r[1] = (uint8_t)key;
+    r[2] = (uint8_t)k;
+    if (b[0] == 0u && n >= 2u) {
+        const char *nm = dr_bowed_name(key);
+        const int len = dr_bowed_len(key);
+        r[2] = (uint8_t)dr_bowed_nkeys();
+        r[3] = (uint8_t)len;
+        r[4] = (uint8_t)(len >> 8);
+        for (i = 0; i < 27u; i++)
+            r[5 + i] = nm && i < 26u ? (uint8_t)nm[i] : 0u;
+        for (i = 5; i < 32u && r[i]; i++)
+            ;
+        ota_send_msg(0x6B, r, i < 32u ? i + 1u : 32u);
+    } else if ((b[0] == 1u || b[0] == 2u) && n >= 3u) {
+        for (c = 0u; c < 6u && k + (int)c < dr_bowed_len(key); c++) {
+            union { float f; uint32_t u; } x;
+            x.f = b[0] == 1u ? dr_bowed_get(key, k + (int)c) : dr_bowed_def(key, k + (int)c);
+            for (j = 0; j < 4u; j++)
+                r[4u + 4u * c + j] = (uint8_t)(x.u >> (8u * j));
+        }
+        r[3] = (uint8_t)c;
+        ota_send_msg(0x6B, r, 4u + 4u * c);
+    } else if (b[0] == 3u && n >= 4u && n >= 4u + 4u * b[3]) {
+        int bad = 0, kept;
+        for (c = 0u; c < b[3]; c++) {
+            union { float f; uint32_t u; } x;
+            x.u = 0u;
+            for (j = 0; j < 4u; j++)
+                x.u |= (uint32_t)b[4u + 4u * c + j] << (8u * j);
+            bad |= x.f != x.f || bowed_edit(key, k + (int)c, x.f);   /* (not a number: refused) */
+        }
+        ui_mark_dirty();
+        kept = bowed_kept();
+        r[3] = (uint8_t)(bad != 0);
+        r[4] = (uint8_t)kept;
+        r[5] = (uint8_t)(kept >> 8);
+        ota_send_msg(0x6B, r, 6u);
+    } else if (b[0] == 4u) {
+        bowed_reset();
+        ui_mark_dirty();
+        r[1] = 0u;
+        r[2] = r[3] = 0u;
+        ota_send_msg(0x6B, r, 4u);
+    }
+}
+
+/* SysEx 0x6C, the settings (ui.c's ui_setting_*, web/fm1-sound.html): [0 i] -> [0 i n kind lo hi def (each 16 bits,
+ * little-endian) name], [1 i] -> [1 i value text], [2 i value] sets it -> as [1 i]; [3] -> [3 preset its name] */
+static void settings_cmd(const uint8_t *b, uint32_t n)
+{
+    uint8_t r[32];
+    const int i = n >= 2u ? b[1] : 0;
+    const char *t = 0;
+    char tx[20];
+    uint32_t k = 0u, j;
+    int lo, hi, def, kind, v;
+    r[0] = b[0];
+    r[1] = (uint8_t)i;
+    if (b[0] == 0u && n >= 2u) {
+        kind = ui_setting_info(i, &t, &lo, &hi, &def);
+        r[2] = (uint8_t)ui_setting_n();
+        r[3] = (uint8_t)kind;
+        r[4] = (uint8_t)lo;
+        r[5] = (uint8_t)((uint32_t)lo >> 8);
+        r[6] = (uint8_t)hi;
+        r[7] = (uint8_t)((uint32_t)hi >> 8);
+        r[8] = (uint8_t)def;
+        r[9] = (uint8_t)((uint32_t)def >> 8);
+        k = 10u;
+    } else if ((b[0] == 1u && n >= 2u) || (b[0] == 2u && n >= 4u)) {
+        if (b[0] == 2u && i < ui_setting_n())
+            ui_setting_set(i, (int16_t)(b[2] | b[3] << 8));
+        v = ui_setting_get(i);
+        r[0] = 1u;
+        r[2] = (uint8_t)v;
+        r[3] = (uint8_t)((uint32_t)v >> 8);
+        ui_setting_text(i, v, tx);
+        t = tx;
+        k = 4u;
+    } else if (b[0] == 3u) {
+        r[1] = (uint8_t)ui_setting_preset();
+        t = preset_name(r[1]);
+        k = 2u;
+    } else
+        return;
+    for (j = 0; t && t[j] && k < 31u; j++)
+        r[k++] = (uint8_t)t[j];
+    r[k++] = 0u;
+    ota_send_msg(0x6C, r, k);
+}
+
 static void dbg_service(void)
 {
     uint32_t d = ota_take();
-    if (d >= 7u && ota_dec[2] >= 0x70 && ota_dec[2] <= 0x75) {
+    if (d >= 7u && ((ota_dec[2] >= 0x70 && ota_dec[2] <= 0x75) || ota_dec[2] == 0x7D)) {
         backup_cmd(ota_dec[2], ota_dec + 6, d - 7u);
     } else if (d == 7u && ota_dec[2] == 0x11) {
         ota_reply_identity();
@@ -585,6 +739,10 @@ static void dbg_service(void)
             b[i] = k < sizeof name ? (uint8_t)name[k] : 0u;
         }
         ota_send_msg(0x76, b, sizeof b);
+    } else if (d >= 8u && ota_dec[2] == 0x6B) {     /* the Bowed table (web/fm1-sound.html) */
+        bowed_cmd(ota_dec + 6, d - 7u);
+    } else if (d >= 8u && ota_dec[2] == 0x6C) {      /* the settings (above) */
+        settings_cmd(ota_dec + 6, d - 7u);
     } else if (d == 7u && ota_dec[2] == 0x7C) {     /* the MIDI clock in (v0.3, step 3): ui_clock_stats */
         uint32_t w[8];
         uint8_t b[32];
@@ -611,6 +769,38 @@ static void dbg_service(void)
             b[i] = (uint8_t)(w[i / 4u] >> (8u * (i % 4u)));
         ota_send_msg(0x7E, b, sizeof b);
     }
+#if OM_PROF
+    else if ((d == 8u || d == 9u) && ota_dec[2] == 0x77) {   /* the block by part (drone.h's dr_prof): [page] reads 8 words of
+                                                     * 48 (12 averages, 12 longest, 12 of the longest render, 12 of the
+                                                     * header); [page flags] sets the flags and starts the sums again */
+        uint32_t w[8], i, n, k;
+        uint8_t b[32];
+        if (d == 9u) {
+            uint32_t f = irq_save();
+            dr_prof.flags = ota_dec[7];
+            dr_prof.n = 0u;
+            for (i = 0; i < DR_PROF_N; i++)
+                dr_prof.sum[i] = dr_prof.peak[i] = dr_prof.top[i] = dr_prof.top2[i] = 0u;
+            irq_restore(f);
+        }
+        n = dr_prof.n ? dr_prof.n : 1u;
+        for (i = 0; i < 8u; i++) {                  /* (times in 0.1 us; the counts as they are) */
+            const uint32_t N = DR_PROF_N, r = (8u * ota_dec[6] + i) / N, q = (8u * ota_dec[6] + i) % N;
+            const uint32_t x = q < DR_PROF_T ? 10u : 1u, y = q < DR_PROF_T ? FM1_TICKS_PER_US : 1u;
+            k = 8u * ota_dec[6] + i - 4u * N;
+            w[i] = r == 0u ? (q < DR_PROF_T ? dr_prof.sum[q] / n                 /* (counts: in hundredths) */
+                              : dr_prof.sum[q] / n * 100u + dr_prof.sum[q] % n * 100u / n)
+                 : r == 1u ? dr_prof.peak[q] * x / y
+                 : r == 2u ? dr_prof.top[q] * x / y
+                 : r == 3u ? dr_prof.top2[q] * x / y
+                 : k == 0u ? dr_prof.n : k == 1u ? dr_prof.flags : k == 2u ? om_dbg.max_us : k == 3u ? om_dbg.late
+                 : k == 4u ? c2.wait_max_us : k == 5u ? fm1_ms : k == 6u ? DR_PROF_N : 0u;
+        }
+        for (i = 0; i < 32u; i++)
+            b[i] = (uint8_t)(w[i / 4u] >> (8u * (i % 4u)));
+        ota_send_msg(0x77, b, sizeof b);
+    }
+#endif
 #if OM_CPU2
     else if (d == 8u && ota_dec[2] == 0x79) {       /* the second core's tests (above): 0 off, 1 the soak, 2-4 a failure */
         if (ota_dec[6] <= C2_FAULT)
@@ -707,6 +897,8 @@ static void fm1_main(void)
     fm1_delay_ms(30);
     if ((fm1_in.buttons & 3u) == 3u)
         panel_setup();                              /* OCT- + OCT+ held at power-on */
+    else if (fm1_in.buttons == ((1u << panel.btn[B_SEL]) | (1u << panel.btn[B_SAVE])))
+        factory_reset();                            /* SEL + SAVE held at power-on */
     fm1_delay_ms(400);
     ui_init();
 
@@ -769,6 +961,11 @@ static void fm1_main(void)
         rm_poll();                                  /* the panel played into the emulator (plat_fm1.c) */
         dbg_service();                              /* M-UPGRADE handshake, the load (other SysEx is dropped) */
         rx_run();
+        if (restart_at && fm1_ms >= restart_at && !fm1_in.buttons) {   /* a soft restart (plat_restart: the build's
+                                                    * screen), once let go of: what's held at the start acts there */
+            bootguard.pending = 0;
+            fm1_reboot();
+        }
         if (usb.ota_req) {
             usb.ota_req = 0;
             dr_play(0);
