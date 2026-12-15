@@ -349,6 +349,8 @@ int scene_put(int bank, int n)
     }
     for (k = 0; k < DR_NPARAMS; k++)
         d[k] = proj.par[k];
+    for (k = 0; k < 4; k++)                    /* a scene keeps no gesture latched (a latch is played live) */
+        d[P_GL_0 + k] = d[P_GL_4 + k] = 0;
     return 0;
 }
 
@@ -515,9 +517,8 @@ static int proj_load(void)
     if (proj.mtime > 100u)
         proj.mtime = MTIME_DEF;
     memset(proj.gkey_old, 0, sizeof proj.gkey_old);
-    for (i = 0; i < 4; i++)                    /* no gesture latched at the start: the FM-1 starts on the Live page,
-                                                * whose keys can't let one go (a Shift or Snarl latched on Niagara
-                                                * Drift's pages came back with every start) */
+    for (i = 0; i < 4; i++)                    /* no gesture latched at the start (saves before they weren't kept
+                                                * have them) */
         proj.par[P_GL_0 + i] = proj.par[P_GL_4 + i] = 0;
     if (proj.pl.set == 1u) {                   /* saved before the lead's: those as at the start */
         player_lead_defaults();
@@ -662,10 +663,23 @@ int project_save(void)                         /* the banks, the project, the so
         }
     if (rc)
         return rc;
-    h = proj_hash();
-    if (h != proj_h) {                         /* (the flash has it already otherwise) */
-        rc = plat_store_save(OBJ_PROJ, &proj, sizeof proj);
-        proj_h = rc ? 0u : h;
+    {   /* saved with no gesture latched: a latch is played live, never kept (the sound as it was, after) */
+        int16_t gl[8];
+        int i;
+        for (i = 0; i < 4; i++) {
+            gl[i] = proj.par[P_GL_0 + i];
+            gl[4 + i] = proj.par[P_GL_4 + i];
+            proj.par[P_GL_0 + i] = proj.par[P_GL_4 + i] = 0;
+        }
+        h = proj_hash();
+        if (h != proj_h) {                     /* (the flash has it already otherwise) */
+            rc = plat_store_save(OBJ_PROJ, &proj, sizeof proj);
+            proj_h = rc ? 0u : h;
+        }
+        for (i = 0; i < 4; i++) {
+            proj.par[P_GL_0 + i] = gl[i];
+            proj.par[P_GL_4 + i] = gl[4 + i];
+        }
         if (rc)
             return rc;
     }

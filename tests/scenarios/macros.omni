@@ -191,7 +191,7 @@ expect heard77 0
 set 79 0
 wait 21000
 expect heard7 700
-# a scene keeps the gestures: 1.1 stored with Wash latched, recalled from none
+# a latch is played live: 1.1 stored with Wash latched keeps none, and its recall leaves Wash as it is
 tapkey w15
 wait 5000
 expect heard63 >60
@@ -208,10 +208,13 @@ expect par93 0
 expect heard63 35
 tapkey w0
 wait 5000
+expect par93 0
+expect heard63 35
+tapkey w15
+wait 5000
 expect par93 100
 expect heard63 >60
-# a restart brings the whole sound back to the engine, but no gesture latched: the FM-1 starts on the Live page,
-# where no key lets one go
+# a restart brings the whole sound back to the engine, but no gesture latched: the save keeps none
 tap SAVE
 wait 500
 reboot
