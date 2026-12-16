@@ -136,14 +136,17 @@ BW(gli1, 7.0f)
 BW(glbig, 0.1f)
 BW(glq, 0.6f)                /* a change this soon after the last (s), a run: no glide, slurred this often */
 BW(slq, 0.9f)
-BWA(rui, [4], 1.0f, 1.0f, 0.5f, 0.5f)   /* a turn's irregular slipping, each instrument's, x rux */
+BWA(rui, [4], 1.0f, 1.0f, 0.2f, 0.2f)   /* a turn's irregular slipping, each instrument's, x rux */
 BW(shl, 0.012f)              /* a shift's slide: longer by this (s) a semitone past a fourth */
 BW(shs, 0.6f)                /* onto another string with the hand moving: how often heard as a slide on the new one */
 BW(shw, 0.5f)                /* a slide's bow: lighter and quieter by this (less when loud) */
 BW(ghd, 0.3f)                /* the note left: its corner down to this x as it fades */
 BWA(lgp, [4], 0.5f, 0.15f, 0.15f, 0.35f)   /* a leap from gli1 on, legato: the share of players sliding the whole way (violins, violas, celli, basses) */
 BW(ghb, 0.6f)                /* ... its corner, x the player's as it starts */
-BW(fol, 0.8f)                /* a section's players making a change the way its leader did (the first of them): how often */
+BW(fol, 0.9f)                /* a section's players making a change the way its leader did (the first of them): how often */
 BW(gru, 1.2f)                /* a change, a slide or a glide: the slipping unsteady through it (as rux: the octave over the
                               * fundamental, more noise; up to 1.8) */
 BW(gsl, 0.8f)                /* a glide in the same bow (not turned): how often */
+BW(xct, 0.035f)              /* a change onto another string: the bow rolling over (s, x 0.75 .. 1.25) */
+BW(chd, 0.35f)               /* a change's dip as it moves (less when loud; a slide's own: shw) */
+BW(rulo, 140.0f)             /* a turn's irregular slipping lasts its periods, but on a low note as at this pitch at most (Hz) */
