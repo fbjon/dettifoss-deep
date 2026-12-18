@@ -5413,12 +5413,16 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 const float x = fm_minf(v->gc, 1.0f), e = 1.0f - x;
                                 const float to = v->gs != 0.0f ? v->gn0 + v->gs : v->nt;
                                 const float w2 = fm_minf(v->gc * (20.0f / v->gv), 1.0f) * fm_minf(e * 5.0f, 1.0f);
-                                v->note = v->gn0 + (to - v->gn0) * (1.0f - e * e * fm_sqrtf(e));
                                 const float dn = to < v->gn0 - 0.5f ? bwt.shdn : 0.0f;   /* (a slide down: the bow
-                                                 * eased off as it starts, held light and darker the whole way) */
-                                const float sw = fm_sinf(FM_PI * x), wv = sw + dn * (fm_minf(x * 6.0f, 1.0f) * fm_minf(e * 4.0f, 1.0f) - sw);
-                                f = fl = fl * (1.0f - (v->gs != 0.0f ? 0.3f : 0.15f) * w2 - 0.3f * dn * wv);
-                                hd = (v->gs != 0.0f ? bwt.shw : bwt.chd) * (1.0f - 0.5f * F) * wv;
+                                                 * let go just before the finger moves, held light, leaning in a
+                                                 * little as it nears, then back as the finger lands) */
+                                const float ep = dn > 0.0f ? 1.0f - fm_clampf((x - 0.12f) * (1.0f / 0.88f), 0.0f, 1.0f) : e;
+                                v->note = v->gn0 + (to - v->gn0) * (1.0f - ep * ep * fm_sqrtf(ep));
+                                const float sw = fm_sinf(FM_PI * x), dw = fm_minf(x * 10.0f, 1.0f) *
+                                    (1.0f - 0.3f * fm_clampf((x - 0.6f) * 2.5f, 0.0f, 1.0f)) * fm_minf(e * 20.0f, 1.0f);
+                                const float wv = dn > 0.0f ? dw : sw;
+                                f = fl = fl * (1.0f - (v->gs != 0.0f ? 0.3f : 0.15f) * w2 - 0.4f * dn * wv);
+                                hd = fm_minf((v->gs != 0.0f ? bwt.shw + 0.3f * dn : bwt.chd), 0.95f) * (1.0f - 0.5f * F) * wv;
                                 gw = wv;                /* (the bow light on the moving string: its slipping
                                                  * unsteady, the fundamental thinner, more noise; gru) */
                                 v->gc = v->gc >= 1.0f ? 2.0f : v->gc + dt * v->gv;
