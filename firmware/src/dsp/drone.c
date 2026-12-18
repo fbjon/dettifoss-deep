@@ -1972,7 +1972,7 @@ enum { PVS_NONE, PVS_BASS, PVS_CELLO, PVS_VIOLIN, PVS_VIOLA, PVS_N };   /* (the 
 #define PVS_VLA (PV_VLA_BODY ? PVS_VIOLA : PVS_VIOLIN)
 #define PVS_UP(g) ((g) == 2 || (g) == 3)         /* (a body index: the violins' or the violas') */
 #ifndef PVX_N
-#define PVX_N 8                                  /* (the bodies' EQ filters, each) */
+#define PVX_N 10                                 /* (the bodies' EQ filters, each) */
 #endif
 typedef struct {                                 /* the Bowed pad's table (bowed_tab.h) */
 #define BW(n, d) float n;
