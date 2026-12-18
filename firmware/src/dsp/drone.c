@@ -1201,6 +1201,7 @@ typedef struct {
 static struct {
     pv_t v[DR_PAD_N];
     float att, rel;                             /* per second: 1 / the time */
+    float relb;                                 /* ... Bowed's players letting go: the bow lifted (bwt.rlt) */
     float fc, fct, k, s1[2], s2[2];             /* the filter: its cutoff (a note) gliding to fct, 1 / Q, states */
     float fco;                                  /* ... moved by Dark and the LFO (pad_follow), semitones */
     float drift, vib, vhz;                      /* its players' drift, vibrato (cents), its rate (Hz): the kind's or
@@ -1261,6 +1262,7 @@ static void pv_reset(void)
     }
     pv.att = 1.0f / 0.3f;
     pv.rel = 1.0f / 1.2f;
+    pv.relb = 1.0f / 0.22f;
     pv.fc = pv.fct = 96.0f;                     /* ~2 kHz */
     pv.k = 1.4f;
     pv.s1[0] = pv.s1[1] = pv.s2[0] = pv.s2[1] = 0.0f;
@@ -2575,6 +2577,7 @@ static void pad_chord_off(float rel)             /* the sounding half released, 
     int k;
     if (rel > 0.0f)
         pv.rel = 1.0f / (rel * pad_tf(P_PAD_REL));
+    pv.relb = bwt.rlt > 0.0f ? 1.0f / (bwt.rlt * pad_tf(P_PAD_REL)) : pv.rel;   /* (Bowed: as its bow, not Snap) */
     for (k = 0; k < padc_nv; k++)
         pv.v[padc_bank * PADC_HALF + k].lvl = 0.0f;
     padc_on = 0;
@@ -5237,7 +5240,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                            ? fm_minf(a + v->lvl * dt * (bwt.ownatt && pv.Ft > 0.5f ? fm_maxf(pv.att, ra) : fm_minf(pv.att, ra)), v->lvl)
                                            : a + (v->lvl - a) * fm_minf(dt * pv.att, 1.0f))
                            : v->cut & 2u ? fm_maxf(a - a * fm_minf(dt * 50.0f, 1.0f) - dt * 4.0f, 0.0f)   /* (let go: ~50 ms) */
-                                         : fm_maxf(a - (a - v->lvl) * fm_minf(dt * pv.rel, 1.0f) - 1e-5f, v->lvl);
+                                         : fm_maxf(a - (a - v->lvl) * fm_minf(dt * (v->wave == PV_BOWED && v->lvl <= 0.0f ? pv.relb : pv.rel), 1.0f) - 1e-5f, v->lvl);
                 }
                 da = (v->amp - a) * inv;
                 /* (Bowed, mid-stroke or its bow lifted: its last steering kept a few steps, pv_run's quiet) */

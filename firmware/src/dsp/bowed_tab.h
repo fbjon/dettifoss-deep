@@ -151,3 +151,4 @@ BW(xct, 0.035f)              /* a change onto another string: the bow rolling ov
 BW(chd, 0.35f)               /* a change's dip as it moves (less when loud; a slide's own: shw) */
 BW(rulo, 140.0f)             /* a turn's irregular slipping lasts its periods, but on a low note as at this pitch at most (Hz) */
 BW(shdn, 1.0f)               /* a slide down: the bow let go as it starts, held light and darker, leaning in a little near the end (0: as up) */
+BW(rlt, 0.22f)               /* a player letting go: the bow lifted, its sound falling (tau, s, x the pad's Release; 0: as Snap) */
