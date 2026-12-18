@@ -13,7 +13,7 @@ BW(slur_t, 0.008f)           /* ... the finger's change, s (to twice) */
 BW(same, 0.25f)              /* up the neck, a step slid on the same finger: lower strings */
 BW(same_top, 0.6f)           /* ... the top string */
 BW(ct0, 0.06f)               /* ... a change's turn after the key, s (x 0.4 at fff .. 1.4 at pp) */
-BW(ctd, 1.0f)                /* ... its dip's depth, x */
+BW(ctd, 2.0f)                /* ... its dip's depth, x */
 BW(inton, 0.0f)              /* a new note's first pitch, up to this many cents off */
 BW(intt, 0.1f)               /* ... set right over this (s) */
 BW(ownatt, 0.0f)             /* the bow's own attack, not Snap's, when loud */
@@ -45,13 +45,13 @@ BW(drmin, 0.6f)              /* the players' drift kept at least this as they tu
 BW(klmin, 0.5f)              /* how close in tune a section draws (1: not at all) */
 BW(ppnz, 1.2f)               /* the bow's noise up when quiet, x (1 + this (1 - F)^2) */
 BW(att0, 0.07f)              /* the attack at fff (s) */
-BW(gh, 0.6f)                 /* the note left, still heard at a change: its level, x */
-BW(ghh, 0.15f)               /* ... held up to (s, x 1.3 - F) */
-BW(ght, 0.08f)               /* ... then fading (tau, s) */
+BW(gh, 0.0f)                 /* the note left, still heard at a change: its level, x */
+BW(ghh, 0.3f)                /* ... held up to (s, x 1.3 - F) */
+BW(ght, 0.12f)               /* ... then fading (tau, s) */
 BW(gn0, 0.4f)                /* ... the new note's level as it starts, rising */
 BW(gnt, 0.5f)                /* ... over (s, x 1.3 - F, x 0.5 .. 1.5) */
 BW(jitlo, 67.0f)             /* the slips' jitter grows from this note (MIDI) to G5 */
-BW(ghlo, 48.0f)              /* the note left: none from this note down, full 7 over */
+BW(ghlo, 36.0f)              /* the note left: none from this note down, full 7 over */
 BW(landw, 1.0f)              /* the players' spread in time at a change, x */
 BW(fallx, 1.8f)              /* the bodies' fall, x */
 BW(b1f, 1.25f)               /* the violins' B1 peak's frequency, x */
@@ -129,3 +129,25 @@ BW(vtop, 0.6f)               /* ... and reaching further above the note than bel
  * the swell to a stroke's middle (x); the vibrato's width following it and the breathing (+- this); the section
  * breathing together (the force, +- this); its strokes' length, x */
 BWA(mvi, [4][5], {0.10f, 0.12f, 0.6f, 0.08f, 1.0f}, {0.10f, 0.12f, 0.6f, 0.08f, 1.0f}, {0.06f, 0.12f, 1.0f, 0.08f, 1.1f}, {0.05f, 0.08f, 0.4f, 0.08f, 0.75f})
+/* CHANGES: glides by the interval: whole up to this (semitones), none from this, but still this share of the
+ * players gliding on a leap */
+BW(gli0, 2.0f)
+BW(gli1, 7.0f)
+BW(glbig, 0.1f)
+BW(glq, 0.6f)                /* a change this soon after the last (s), a run: no glide, slurred this often */
+BW(slq, 0.9f)
+BWA(rui, [4], 1.0f, 1.0f, 0.2f, 0.2f)   /* a turn's irregular slipping, each instrument's, x rux */
+BW(shl, 0.012f)              /* a shift's slide: longer by this (s) a semitone past a fourth */
+BW(shs, 0.6f)                /* onto another string with the hand moving: how often heard as a slide on the new one */
+BW(shw, 0.5f)                /* a slide's bow: lighter and quieter by this (less when loud) */
+BW(ghd, 0.3f)                /* the note left: its corner down to this x as it fades */
+BWA(lgp, [4], 0.5f, 0.15f, 0.15f, 0.35f)   /* a leap from gli1 on, legato: the share of players sliding the whole way (violins, violas, celli, basses) */
+BW(ghb, 0.6f)                /* ... its corner, x the player's as it starts */
+BW(fol, 0.9f)                /* a section's players making a change the way its leader did (the first of them): how often */
+BW(gru, 1.2f)                /* a change, a slide or a glide: the slipping unsteady through it (as rux: the octave over the
+                              * fundamental, more noise; up to 1.8) */
+BW(gsl, 0.8f)                /* a glide in the same bow (not turned): how often */
+BW(xct, 0.035f)              /* a change onto another string: the bow rolling over (s, x 0.75 .. 1.25) */
+BW(chd, 0.35f)               /* a change's dip as it moves (less when loud; a slide's own: shw) */
+BW(rulo, 140.0f)             /* a turn's irregular slipping lasts its periods, but on a low note as at this pitch at most (Hz) */
+BW(shdn, 1.0f)               /* a slide down: the bow let go as it starts, held light and darker, leaning in a little near the end (0: as up) */
