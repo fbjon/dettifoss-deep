@@ -150,3 +150,4 @@ BW(gsl, 0.8f)                /* a glide in the same bow (not turned): how often 
 BW(xct, 0.035f)              /* a change onto another string: the bow rolling over (s, x 0.75 .. 1.25) */
 BW(chd, 0.35f)               /* a change's dip as it moves (less when loud; a slide's own: shw) */
 BW(rulo, 140.0f)             /* a turn's irregular slipping lasts its periods, but on a low note as at this pitch at most (Hz) */
+BW(shdn, 1.0f)               /* a slide down: the bow eased off as it starts and held light and darker (0: as up) */

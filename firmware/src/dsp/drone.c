@@ -5414,9 +5414,12 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 const float to = v->gs != 0.0f ? v->gn0 + v->gs : v->nt;
                                 const float w2 = fm_minf(v->gc * (20.0f / v->gv), 1.0f) * fm_minf(e * 5.0f, 1.0f);
                                 v->note = v->gn0 + (to - v->gn0) * (1.0f - e * e * fm_sqrtf(e));
-                                f = fl = fl * (1.0f - (v->gs != 0.0f ? 0.3f : 0.15f) * w2);
-                                hd = (v->gs != 0.0f ? bwt.shw : bwt.chd) * (1.0f - 0.5f * F) * fm_sinf(FM_PI * x);
-                                gw = fm_sinf(FM_PI * x);   /* (the bow light on the moving string: its slipping
+                                const float dn = to < v->gn0 - 0.5f ? bwt.shdn : 0.0f;   /* (a slide down: the bow
+                                                 * eased off as it starts, held light and darker the whole way) */
+                                const float sw = fm_sinf(FM_PI * x), wv = sw + dn * (fm_minf(x * 6.0f, 1.0f) * fm_minf(e * 4.0f, 1.0f) - sw);
+                                f = fl = fl * (1.0f - (v->gs != 0.0f ? 0.3f : 0.15f) * w2 - 0.3f * dn * wv);
+                                hd = (v->gs != 0.0f ? bwt.shw : bwt.chd) * (1.0f - 0.5f * F) * wv;
+                                gw = wv;                /* (the bow light on the moving string: its slipping
                                                  * unsteady, the fundamental thinner, more noise; gru) */
                                 v->gc = v->gc >= 1.0f ? 2.0f : v->gc + dt * v->gv;
                                 if (v->gc >= 1.0f) {
