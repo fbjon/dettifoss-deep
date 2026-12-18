@@ -150,7 +150,7 @@ BW(gsl, 0.8f)                /* a glide in the same bow (not turned): how often 
 BW(xct, 0.035f)              /* a change onto another string: the bow rolling over (s, x 0.75 .. 1.25) */
 BW(chd, 0.35f)               /* a change's dip as it moves (less when loud; a slide's own: shw) */
 BW(rulo, 140.0f)             /* a turn's irregular slipping lasts its periods, but on a low note as at this pitch at most (Hz) */
-BW(shdn, 1.0f)               /* a slide down: the bow let go as it starts, held light and darker, leaning in a little near the end (0: as up) */
+BW(shdn, 1.0f)               /* a slide down: the bow let go as it starts, held light and darker, leaning in a little near the end (past a whole tone, full from a fifth; 0: as up) */
 BW(rlt, 0.22f)               /* a player letting go: the bow lifted, its sound falling (tau, s, x the pad's Release; 0: as Snap) */
 BWA(rgn, [4][3], {0.0f, 0.0f, 1.0f}, {40.0f, 52.0f, -0.6f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f})   /* each body's ninth filter (eq, eql) by its players' notes: x the third value up to the first note, full from the second (basses, celli, violins, violas; first = second: always full) */
 BW(vop, 0.1f)                /* the lowest open string's vibrato, x (only what rocking the hand gives it; nothing else can take its note) */

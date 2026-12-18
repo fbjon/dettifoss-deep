@@ -2383,7 +2383,7 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
         /* a shift's slide: quick (30-60 ms at pp, a little longer loud), longer for a longer shift */
         const int ash = sh < 0 ? -sh : sh;
         const float tg = fk >= 2 ? (0.025f + 0.006f * (float)ash + bwt.shl * (float)(ash > 4 ? ash - 4 : 0)) *
-                                   (0.8f + 0.5f * pvo_rand()) * (0.85f + 0.3f * pv.Ft) * (sh < 0 ? 1.0f + 0.25f * bwt.shdn : 1.0f) : 0.0f;
+                                   (0.8f + 0.5f * pvo_rand()) * (0.85f + 0.3f * pv.Ft) * (sh < 0 ? 1.0f + 0.25f * bwt.shdn * fm_clampf((float)(-sh - 2) * 0.2f, 0.0f, 1.0f) : 1.0f) : 0.0f;
         v->xs = (uint8_t)(fk == 3 && ash >= 2 && pvo_rand() < bwt.shs);   /* (onto another string, the hand moving:
                                                  * heard as a slide on the new string, now and then) */
         if (lead && fol)
@@ -5472,13 +5472,13 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 const float x = fm_minf(v->gc, 1.0f), e = 1.0f - x;
                                 const float to = v->gs != 0.0f ? v->gn0 + v->gs : v->nt;
                                 const float w2 = fm_minf(v->gc * (20.0f / v->gv), 1.0f) * fm_minf(e * 5.0f, 1.0f);
-                                const float dn = to < v->gn0 - 0.5f ? bwt.shdn : 0.0f;   /* (a slide down: the bow
+                                const float dn = bwt.shdn * fm_clampf((v->gn0 - to - 2.0f) * 0.2f, 0.0f, 1.0f);   /* (a slide down: the bow
                                                  * let go just before the finger moves, held light, leaning in a
                                                  * little as it nears, then back as the finger lands) */
                                 const float ep = dn > 0.0f ? 1.0f - fm_clampf((x - 0.12f) * (1.0f / 0.88f), 0.0f, 1.0f) : e;
                                 v->note = v->gn0 + (to - v->gn0) * (1.0f - ep * ep * fm_sqrtf(ep));
                                 const float sw = fm_sinf(FM_PI * x), dw = fm_minf(x * 10.0f, 1.0f) *
-                                    (1.0f - 0.3f * fm_clampf((x - 0.6f) * 2.5f, 0.0f, 1.0f)) * fm_minf(e * 20.0f, 1.0f);
+                                    (1.0f - 0.3f * fm_clampf((x - 0.6f) * 2.5f, 0.0f, 1.0f)) * fm_minf(e * 6.0f, 1.0f);
                                 const float wv = dn > 0.0f ? dw : sw;
                                 f = fl = fl * (1.0f - (v->gs != 0.0f ? 0.3f : 0.15f) * w2 - 0.4f * dn * wv);
                                 hd = fm_minf((v->gs != 0.0f ? bwt.shw + 0.3f * dn : bwt.chd), 0.95f) * (1.0f - 0.5f * F) * wv;
