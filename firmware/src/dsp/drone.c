@@ -2264,7 +2264,7 @@ static int pv_finger(pv_t *v, int n0, int n, int *sh)   /* from n0, its next not
 }
 /* (a section's leader) how the first of a section's players made a change, for the others to follow */
 #define PVL_N 8
-typedef struct { uint8_t gen, ins, str, pos, xs, leap, slr; int8_t fk, sh, n0, n1; } pvl_t;
+typedef struct { uint8_t gen, ins, str, pos, xs, leap, slr, gld; int8_t fk, sh, n0, n1; } pvl_t;
 static pvl_t pvl[PVL_N];
 static uint8_t pvl_gen;
 /* (from drain) glide: s; scoop: cents a note coming in from silence starts flat */
@@ -2314,7 +2314,34 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
         const float rg = fm_clampf((bwt.gltop - note) * (1.0f / (bwt.gltop - 48.0f)), 0.0f, 1.0f);
         const float gi = fm_clampf((bwt.gli1 - fm_fabsf(note - v->nt)) / fm_maxf(bwt.gli1 - bwt.gli0, 0.01f), 0.0f, 1.0f);
         const int quick = v->tn < bwt.glq;
-        const float G = !quick && pv_each(i, 0.37f) < 0.65f * fm_maxf(gi, bwt.glbig) ? pvb_g * rg * (0.7f + 0.6f * rg) : 0.0f,
+        const int a0 = (int)fm_floorf(v->nt + 0.5f), a1 = (int)fm_floorf(note + 0.5f);
+        pvl_t *lead = 0;                        /* (the section's leader: the first of its players to make this change;
+                                                 * the others mostly play it the same way, their timing their own) */
+        int fol = 0;
+        {
+            int k;
+            for (k = 0; k < PVL_N; k++)
+                if (pvl[k].gen == pvl_gen && pvl[k].ins == v->ins && pvl[k].n0 == a0 && pvl[k].n1 == a1)
+                    break;
+            if (k < PVL_N) {
+                if (pvo_rand() < bwt.fol) {
+                    lead = &pvl[k];
+                    fol = 1;
+                }
+            } else
+                for (k = 0; k < PVL_N; k++)
+                    if (pvl[k].gen != pvl_gen) {
+                        pvl[k] = (pvl_t){pvl_gen, v->ins, v->str, v->pos, 0, 0, 0, 0, -1, 0, (int8_t)a0, (int8_t)a1};
+                        lead = &pvl[k];
+                        break;
+                    }
+        }
+        int gon = !quick && pv_each(i, 0.37f) < 0.65f * fm_maxf(gi, bwt.glbig);   /* (a glide: as the leader) */
+        if (lead && fol && lead->gld)
+            gon = lead->gld - 1;
+        else if (lead && !fol)
+            lead->gld = (uint8_t)(gon + 1);
+        const float G = gon ? pvb_g * rg * (0.7f + 0.6f * rg) : 0.0f,
                     late = pvo_rand() * (0.06f + 0.25f * G);
         v->tn = 0.0f;
         v->k0 = v->kl;                          /* (the spread goes on from where it was: no jump at the change) */
@@ -2335,37 +2362,26 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
             fk = 2;
             leap = 1;
         }
-        pvl_t *lead = 0;                        /* (the section's leader: the first of its players to make this change;
-                                                 * the others mostly play it the same way, their timing their own) */
-        int fol = 0;
-        if (fk >= 0) {
-            const int a0 = (int)fm_floorf(n0 + 0.5f), a1 = (int)fm_floorf(note + 0.5f);
-            int k;
-            for (k = 0; k < PVL_N; k++)
-                if (pvl[k].gen == pvl_gen && pvl[k].ins == v->ins && pvl[k].n0 == a0 && pvl[k].n1 == a1)
-                    break;
-            if (k < PVL_N) {
-                if (pvo_rand() < bwt.fol) {
-                    fk = pvl[k].fk;
-                    sh = pvl[k].sh;
-                    v->str = pvl[k].str;
-                    v->pos = pvl[k].pos;
-                    leap = pvl[k].leap;
-                    lead = &pvl[k];
-                    fol = 1;
-                }
+        if (fk >= 0 && lead) {                  /* (the leader's fingering, when it took one) */
+            if (fol && lead->fk >= 0) {
+                fk = lead->fk;
+                sh = lead->sh;
+                v->str = lead->str;
+                v->pos = lead->pos;
+                leap = lead->leap;
+            } else if (!fol) {
+                lead->str = v->str;
+                lead->pos = v->pos;
+                lead->leap = (uint8_t)leap;
+                lead->fk = (int8_t)fk;
+                lead->sh = (int8_t)sh;
             } else
-                for (k = 0; k < PVL_N; k++)
-                    if (pvl[k].gen != pvl_gen) {
-                        pvl[k] = (pvl_t){pvl_gen, v->ins, v->str, v->pos, 0, (uint8_t)leap, 0, (int8_t)fk, (int8_t)sh, (int8_t)a0, (int8_t)a1};
-                        lead = &pvl[k];
-                        break;
-                    }
+                lead = 0, fol = 0;              /* (it glided, this one didn't: its own way, and no one's leader) */
         }
         /* a shift's slide: quick (30-60 ms at pp, a little longer loud), longer for a longer shift */
         const int ash = sh < 0 ? -sh : sh;
         const float tg = fk >= 2 ? (0.025f + 0.006f * (float)ash + bwt.shl * (float)(ash > 4 ? ash - 4 : 0)) *
-                                   (0.8f + 0.5f * pvo_rand()) * (0.85f + 0.3f * pv.Ft) : 0.0f;
+                                   (0.8f + 0.5f * pvo_rand()) * (0.85f + 0.3f * pv.Ft) * (sh < 0 ? 1.0f + 0.25f * bwt.shdn : 1.0f) : 0.0f;
         v->xs = (uint8_t)(fk == 3 && ash >= 2 && pvo_rand() < bwt.shs);   /* (onto another string, the hand moving:
                                                  * heard as a slide on the new string, now and then) */
         if (lead && fol)
