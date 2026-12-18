@@ -30,3 +30,51 @@ turn K3 -12
 wait 300
 expect note1 67
 expect note2 64
+# Height's modes (SEL + Height). Fewest: the top the chord's next tone, the fewest others moving: E4 G4 stay under E5
+press SEL
+turn K2 1
+release SEL
+expect hmode 1
+turn K2 1
+wait 300
+expect top 76
+expect note2 64
+expect note1 67
+expect note3 76
+# ... G5 over them; back down twice, where it began
+turn K2 1
+wait 300
+expect top 79
+expect note1 67
+turn K2 -1
+wait 300
+turn K2 -1
+wait 300
+expect top 72
+expect note1 67
+expect note2 64
+# Average: the three's average a little up, the fewest moving: E5 for C5, then G5 for E5
+press SEL
+turn K2 1
+release SEL
+expect hmode 2
+turn K2 1
+wait 300
+expect note3 76
+expect note1 67
+turn K2 1
+wait 300
+expect note3 79
+expect note1 67
+expect note2 64
+# Top again: the shape rebuilt under the next tone sounding, E6 (Spread 0: close under it, C6 and G5)
+press SEL
+turn K2 -2
+release SEL
+expect hmode 0
+turn K2 1
+wait 300
+expect top 88
+expect note1 79
+expect note2 88
+expect note3 84

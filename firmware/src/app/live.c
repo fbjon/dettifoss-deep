@@ -124,6 +124,10 @@ static struct {
     int8_t ex[2];                              /* ALGORITHM, the expression: the background's, the lead's (-100..100) */
     uint8_t etg;                               /* ... what it's aimed at (LV_EX_*) */
     uint8_t dip;                               /* Dip, % (SEL + Snap) */
+    uint8_t hmode;                             /* Height's mode (SEL + Height): LV_HM_* */
+    uint8_t vx;                                /* the chord sounding voiced by Height's clicks (Fewest, Average): its
+                                                * upper three in vu, by rank as lv_voice gives them; 0 lv_voice's */
+    int16_t vu[3];
 } lv = {-1, 0, 0, -1, 0, 0, 0, 50, {0, 0, 0, 0}, 0, 0, -1, -1, 0, -1, 0, 0, 60, 12, 0, 0, 0, 0, 0, "", {0}, 0, 0, 0,
         0, 0, 0, 90, 1, 0, 40, 0, 0, 0, 7, 100, 100, {0, 0, 0, 0}, 0, 0, 0, -1, 0, 0, 0, 0, 0};
 
@@ -146,6 +150,10 @@ enum { LV_P, LV_Q, LV_R, LV_NMODE };
 #define LV_H_HI 96
 #define LV_H_DEF 72                            /* ... C5 */
 #define LV_S_HI 36
+enum { LV_HM_TOP, LV_HM_FEWEST, LV_HM_AVG, LV_HM_N };   /* Height's modes: the top note (its shape rebuilt under it), the
+                                                * top a chord tone up with the fewest others moving, the upper
+                                                * three's average a little up with the fewest moving */
+#define LV_U_LO 48                             /* Fewest, Average: no upper note under C3 (the violas' lowest) */
 static int pg_play(void) { return lv.prog && !lv.edit; }   /* the progression played (not its steps edited) */
 static int live_qr(void) { return lv.mode != LV_P && !pg_play(); }
 static int live_q(void) { return lv.mode == LV_Q && !pg_play(); }
@@ -309,11 +317,135 @@ static int lv_low(uint32_t m)                  /* the lowest key of m */
         k++;
     return k;
 }
+/* HEIGHT'S CLICKS IN FEWEST AND AVERAGE: from the notes sounding, the voicing that moves the fewest of them (a note
+ * leaving its place in the order counts: the pad's sections play the upper three low to high). Fewest: the top to
+ * the chord's next tone up or down, the two under it chosen. Average: the three's average 0.5 to 3 semitones up or
+ * down, any of them moving. Either keeps the chord's colour (its third or fourth, its seventh), the fifth and doubled
+ * tones less needed, no two neighbours more than an octave apart. Costs: a note moving 50, a semitone 1, a missing
+ * colour tone 150, a missing fifth 15, a doubled tone 20, the root doubled in a chord of four 5, a gap 150 */
+static int lv_rel(int x, int r) { return ((x - r) % 12 + 12) % 12; }
+static int lv_pen(uint16_t m, int r, int b, const int *v)   /* v[3] low to high, over bass b; m over root r */
+{
+    static const uint8_t COL[5] = {3, 4, 5, 10, 11};
+    uint16_t have = (uint16_t)(1u << lv_rel(b, r));
+    int p = 0, i, j;
+    for (i = 0; i < 3; i++)
+        have |= (uint16_t)(1u << lv_rel(v[i], r));
+    for (i = 0; i < 5; i++)
+        if ((m >> COL[i] & 1u) && !(have >> COL[i] & 1u))
+            p += 150;
+    if ((m >> 7 & 1u) && !(have >> 7 & 1u))
+        p += 15;
+    for (i = 0; i < 3; i++)
+        for (j = i + 1; j < 3; j++)
+            p += v[i] % 12 == v[j] % 12 ? 20 : 0;
+    for (i = 0, j = 0; i < 12; i++)
+        j += (int)(m >> i & 1u);
+    for (i = 0; i < 3 && j > 3; i++)
+        p += lv_rel(v[i], r) == 0 ? 5 : 0;
+    p += (v[1] - v[0] > 12 ? 150 : 0) + (v[2] - v[1] > 12 ? 150 : 0);
+    return p;
+}
+static int lv_click(int up)                    /* a Height click in Fewest or Average: 1 the notes moved */
+{
+    const uint16_t m = lv.cm;
+    const int r = lv.cr, b = lv.note[0], o = 12 * lv.oct;
+    const int lo = b + 1 > LV_U_LO + o ? b + 1 : LV_U_LO + o, hi = LV_H_HI + o;
+    int old[3] = {lv.note[2], lv.note[1], lv.note[3]}, s[3], best[3] = {0, 0, 0}, bc = 1 << 30, x, y, z, i, j;
+    for (i = 0; i < 3; i++)                    /* (old by rank; s low to high) */
+        s[i] = old[i];
+    for (i = 0; i < 2; i++)
+        for (j = i + 1; j < 3; j++)
+            if (s[j] < s[i]) {
+                x = s[i];
+                s[i] = s[j];
+                s[j] = x;
+            }
+    if (lv.hmode == LV_HM_FEWEST) {
+        z = s[2] + (up ? 1 : -1);              /* the top: the chord's next tone */
+        while (z >= lo && z <= hi && !(m >> lv_rel(z, r) & 1u))
+            z += up ? 1 : -1;
+        if (z < lo + 2 || z > hi)
+            return 0;
+        for (x = lo; x < z; x++) {
+            if (!(m >> lv_rel(x, r) & 1u))
+                continue;
+            for (y = x + 1; y < z; y++) {
+                if (!(m >> lv_rel(y, r) & 1u))
+                    continue;
+                const int v[3] = {x, y, z};
+                const int c = 50 * ((x != s[0]) + (y != s[1])) + (x > s[0] ? x - s[0] : s[0] - x) +
+                              (y > s[1] ? y - s[1] : s[1] - y) + lv_pen(m, r, b, v);
+                if (c < bc) {
+                    bc = c;
+                    best[0] = x, best[1] = y, best[2] = z;
+                }
+            }
+        }
+    } else {
+        const int s0 = s[0] + s[1] + s[2];
+        for (x = lo; x <= hi; x++) {
+            if (!(m >> lv_rel(x, r) & 1u))
+                continue;
+            for (y = x + 1; y <= hi; y++) {
+                if (!(m >> lv_rel(y, r) & 1u))
+                    continue;
+                for (z = y + 1; z <= hi; z++) {
+                    if (!(m >> lv_rel(z, r) & 1u))
+                        continue;
+                    const int d = (x + y + z - s0) * (up ? 1 : -1);
+                    if (d < 2 || d > 9)      /* (the average 0.5 to 3 semitones on) */
+                        continue;
+                    const int v[3] = {x, y, z};
+                    int c = 150 * ((x != s[0]) + (y != s[1]) + (z != s[2])) + 3 * lv_pen(m, r, b, v) + 5 * d;
+                    for (i = 0; i < 3; i++)
+                        c += 3 * (v[i] > s[i] ? v[i] - s[i] : s[i] - v[i]);
+                    if (c < bc) {
+                        bc = c;
+                        best[0] = x, best[1] = y, best[2] = z;
+                    }
+                }
+            }
+        }
+    }
+    if (bc == 1 << 30)
+        return 0;
+    {                                          /* by rank: a note staying keeps its place, the moved ones fill the rest */
+        int used[3] = {0, 0, 0}, put[3] = {0, 0, 0}, k;
+        for (i = 0; i < 3; i++)
+            for (k = 0; k < 3; k++)
+                if (!used[k] && best[k] == old[i]) {
+                    lv.vu[i] = (int16_t)best[k];
+                    used[k] = put[i] = 1;
+                    break;
+                }
+        for (i = 0, k = 0; i < 3; i++) {
+            if (put[i])
+                continue;
+            while (used[k])
+                k++;
+            lv.vu[i] = (int16_t)best[k];
+            used[k] = 1;
+        }
+    }
+    lv.vx = 1;
+    lv.top = (int8_t)best[2];
+    x = best[2] - o;
+    lv.height = (int8_t)(x < LV_H_LO ? LV_H_LO : x > LV_H_HI ? LV_H_HI : x);
+    return 1;
+}
 static void lv_place(uint16_t m, int r, int b)   /* the chord's notes from its pitch classes (over r) and bass b */
 {
     int tone[3], n = lv_tones(m, r, tone);
     int16_t u[3];
-    lv_voice(tone, n, b, u);
+    if (lv.vx && (m != lv.cm || r != lv.cr || b != lv.note[0]))
+        lv.vx = 0;                             /* (another chord: Height's own voicing) */
+    if (lv.vx) {                               /* (the same chord, as Height's clicks left it) */
+        u[0] = lv.vu[0];
+        u[1] = lv.vu[1];
+        u[2] = lv.vu[2];
+    } else
+        lv_voice(tone, n, b, u);
     lv.cm = m;
     lv.cr = (uint8_t)r;
     lv.note[0] = (int16_t)b;
@@ -1267,6 +1399,26 @@ static int live_knob(int i, int32_t e)         /* a knob on a page but PLAY (PLA
             live_mode_step(e > 0 ? 1 : -1);
         return 1;
     }
+    if (i == 1 && (ui.btn >> B_SEL & 1u)) {   /* SEL held: Height's mode */
+        static const char *const HM_SAY[LV_HM_N] = {"HEIGHT: TOP", "HEIGHT: FEWEST", "HEIGHT: AVERAGE"};
+        ui.btn_used |= 1u << B_SEL;
+        v = (int)lv.hmode + (e > 0 ? 1 : -1);
+        lv.hmode = (uint8_t)(v < 0 ? 0 : v >= LV_HM_N ? LV_HM_N - 1 : v);
+        scopy(ui.glab[0], HM_SAY[lv.hmode]);
+        ui.glab[1][0] = 0;
+        ui.glab_until = plat_ms() + 1500u;
+        ui.act_t = plat_ms();
+        return 1;
+    }
+    if (i == 1 && lv.hmode != LV_HM_TOP && lv.root >= 0 && lv.top && !lv.rest) {   /* Fewest, Average: from the
+                                                * notes sounding (at the end of the range: nothing) */
+        if (lv_click(e > 0)) {
+            lv_notes();
+            dr_chord_go(1, lv.snap < DR_SNAP_LEGATO ? lv.snap : DR_SNAP_LEGATO);
+        }
+        return 1;
+    }
+    lv.vx = 0;                                 /* (Top's Height or Spread: the shape rebuilt) */
     if (i == 1) {                              /* Height: the top to the chord's next tone up or down (none
                                                 * sounding: a semitone) */
         v = lv.root >= 0 && lv.top ? lv.top - 12 * lv.oct : lv.height;
@@ -1305,7 +1457,7 @@ static uint32_t live_sig(void)                 /* what the knobs' cards show of 
             (uint32_t)lv.lsnd << 24 | (uint32_t)lv.lpk << 27) * 2654435761u ^
            ((uint32_t)(uint8_t)lv.mix[0] | (uint32_t)(uint8_t)lv.mix[1] << 8 | (uint32_t)(uint8_t)lv.mix[2] << 16 |
             (uint32_t)(uint8_t)lv.mix[3] << 24) * 2246822519u ^
-           ((uint32_t)lv.lglide | (uint32_t)lv.lvib << 8 | (uint32_t)lv.lpr << 16) * 40503u);
+           ((uint32_t)lv.lglide | (uint32_t)lv.lvib << 8 | (uint32_t)lv.lpr << 16 | (uint32_t)lv.hmode << 24) * 40503u);
 }
 static int live_mode(void) { return pg_play() ? -1 : lv.mode; }
 
@@ -1350,7 +1502,8 @@ static void lk_live_card(int i, int32_t x, int32_t cx, int on)
             const int top = lv.root >= 0 && lv.top ? lv.top : lv.height + 12 * lv.oct;
             scopy(t, LV_PC[top % 12]);
             itoa_u((uint32_t)(top / 12 - 1), lv_end(t));
-            sub = lv.root >= 0 && lv.top ? lv_top_name() : "top note";
+            sub = lv.hmode == LV_HM_FEWEST ? "fewest" : lv.hmode == LV_HM_AVG ? "average"
+                  : lv.root >= 0 && lv.top ? lv_top_name() : "top note";
         }
         break;
     case KP_CHORDS * 4 + 2:
@@ -1512,6 +1665,7 @@ static void live_apply(void)                   /* the settings as the project ha
     lv.snap = proj.pl.snap > 100 ? 100 : proj.pl.snap;
     lv.dip = proj.pl.dip > 100 ? 100 : proj.pl.dip;
     dr_chord_dip(lv.dip);
+    lv.hmode = proj.pl.hmode < LV_HM_N ? proj.pl.hmode : (uint8_t)LV_HM_TOP;
     lv.mode = proj.pl.mode < LV_NMODE ? proj.pl.mode : LV_P;
     lv.hold = proj.pl.hold ? 1u : 0u;
     lv.height = (int8_t)(c < LV_H_LO ? LV_H_LO : c > LV_H_HI ? LV_H_HI : c);
@@ -1557,7 +1711,7 @@ static void live_restore(void)
 }
 static void live_keep(void)
 {
-    if (proj.pl.snap == lv.snap && proj.pl.dip == lv.dip && proj.pl.mode == lv.mode && proj.pl.hold == lv.hold && proj.pl.height == lv.height &&
+    if (proj.pl.snap == lv.snap && proj.pl.dip == lv.dip && proj.pl.hmode == lv.hmode && proj.pl.mode == lv.mode && proj.pl.hold == lv.hold && proj.pl.height == lv.height &&
         proj.pl.spread == lv.spread && proj.pl.oct == lv.oct && proj.pl.loct == lv.loct && proj.pl.abpm == lv.abpm &&
         proj.pl.adiv == lv.adiv && proj.pl.apat == lv.apat && proj.pl.alen == lv.alen && proj.pl.lsnd == lv.lsnd &&
         proj.pl.lglide == lv.lglide && proj.pl.lvib == lv.lvib && proj.pl.lpress == lv.lpr &&
@@ -1565,6 +1719,7 @@ static void live_keep(void)
         return;
     proj.pl.snap = lv.snap;
     proj.pl.dip = lv.dip;
+    proj.pl.hmode = lv.hmode;
     proj.pl.mode = lv.mode;
     proj.pl.hold = lv.hold;
     proj.pl.height = lv.height;
