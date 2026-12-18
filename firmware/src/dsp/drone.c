@@ -4792,7 +4792,8 @@ static void pvs_shape(float x)
 }
 /* each body's own EQ after its peaks, for fitting to a recording: up to PVX_N filters (type 0 off, 1 peak,
  * 2 low shelf, 3 high shelf; Hz, dB, Q), on the middle; read from the file $PV_TUNE in a host build with PV_TUNE */
-static float pvx_c[PVS_NB][PVX_N][5], pvx_z[PVS_NB][PVX_N][2];
+static float pvx_c[PVS_NB][PVX_N][5], pvx_z[PVS_NB][PVX_N][2], pvx_zs[PVS_NB][2];   /* (zs: the register filter
+                                                 * on the sides, pvs_body) */
 static int pvx_n[PVS_NB];
 /* a second set for the loud bow: each filter's Hz, dB, Q moved toward it as the force goes from 0.3 to
  * 0.95 (the same filter in both, or the soft's dB 0 where only the loud has one) */
@@ -4877,6 +4878,7 @@ static void pvx_init(void)
                 ;
             for (i = 0; i < PVX_N; i++)
                 pvx_z[g][i][0] = pvx_z[g][i][1] = 0.0f;
+            pvx_zs[g][0] = pvx_zs[g][1] = 0.0f;
         }
     }
     pvx_x = -1.0f;
@@ -5017,6 +5019,21 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
         }
         pvx_z[g][b][0] = z0;
         pvx_z[g][b][1] = z1;
+    }
+    if (pvx_n[g] > PVX_REG && pvx_dyn) {         /* the register filter on the sides too (a low cut there: the
+                                                 * sides would keep what the middle's lost) */
+        const float c0 = pvx_c[g][PVX_REG][0], c1 = pvx_c[g][PVX_REG][1], c2 = pvx_c[g][PVX_REG][2],
+                    c3 = pvx_c[g][PVX_REG][3], c4 = pvx_c[g][PVX_REG][4];
+        float z0 = pvx_zs[g][0], z1 = pvx_zs[g][1], *t1 = pvs_t[1];
+        const uint32_t n = je - j0;
+        for (j = 0; j < n; j++) {
+            const float x = t1[j], o = c0 * x + z0;
+            z0 = c1 * x - c3 * o + z1;
+            z1 = c2 * x - c4 * o;
+            t1[j] = o;
+        }
+        pvx_zs[g][0] = fm_flush(z0);
+        pvx_zs[g][1] = fm_flush(z1);
     }
     for (j = j0; j < je; j++) {
         const float hp = pvs_t[0][j - j0], sl = pvs_t[1][j - j0];
@@ -5337,7 +5354,9 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                 const float h = fm_minf(bwt.vtop * (wd - 1.0f), 0.45f);   /* (under 0.5: one way up, one down) */
                                 vs += h * (vs * vs - 0.5f);
                             }
-                            c += kv * wd * (bwt.vibx * pv.vib) * (1.0f + bwt.vibh * fm_clampf((v->note - 67.0f) * (1.0f / 12.0f), 0.0f, 1.0f)) * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * vs;
+                            c += kv * wd * (bwt.vibx * pv.vib) * (1.0f + bwt.vibh * fm_clampf((v->note - 67.0f) * (1.0f / 12.0f), 0.0f, 1.0f)) * (0.6f + 0.6f * pv_each(i, 0.5f)) * fm_maxf(v->vo, 0.0f) * vs *
+                                 (v->wave == PV_BOWED && (int)(v->nt + 0.5f) == PV_OPEN[v->ins & 3][0] ? bwt.vop : 1.0f);   /* (the lowest open string:
+                                                 * hardly any) */
                         }
                         v->sc -= v->sc * fm_minf(dm * (v->wave == PV_BOWED ? 1.0f / bwt.intt : 1.0f / 0.05f), 1.0f);
                         cm = c;
