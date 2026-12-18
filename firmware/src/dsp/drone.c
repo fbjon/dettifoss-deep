@@ -4818,6 +4818,35 @@ static void pvx_coef(int t, float hz, float db, float qq, float *c)
         c[0] = b0 / a0, c[1] = b1 / a0, c[2] = b2 / a0, c[3] = a1 / a0, c[4] = a2 / a0;
     }
 }
+#define PVX_REG 8                                /* (the filter that follows the register, rgn) */
+static float pvx_w[PVS_NB] = {1.0f, 1.0f, 1.0f, 1.0f};
+static void pvx_one(int g, int i, float x)       /* one filter, its two sets mixed at x */
+{
+    const float *a = bwt.eq[g][i], *b = bwt.eql[g][i];
+    const int t = (int)(a[0] > 0.0f ? a[0] : b[0]);
+    if (t <= 0) {
+        pvx_c[g][i][0] = 1.0f, pvx_c[g][i][1] = pvx_c[g][i][2] = pvx_c[g][i][3] = pvx_c[g][i][4] = 0.0f;
+        return;
+    }
+    const float fa = a[0] > 0.0f ? a[1] : b[1], fb = b[0] > 0.0f ? b[1] : a[1];
+    const float qa = a[0] > 0.0f ? a[3] : b[3], qb = b[0] > 0.0f ? b[3] : a[3];
+    const float da = a[0] > 0.0f ? a[2] : 0.0f, db = b[0] > 0.0f ? b[2] : 0.0f;
+    pvx_coef(t, fa * fm_exp2f(x * fm_log2f(fb / fa)), (da + x * (db - da)) * (i == PVX_REG ? pvx_w[g] : 1.0f),
+             qa + x * (qb - qa), pvx_c[g][i]);
+}
+static void pvx_reg(const int *nbg, const float *nsum)   /* each body's register filter, by its players' notes */
+{
+    int g;
+    for (g = 0; g < PVS_NB; g++) {
+        const float lo = bwt.rgn[g][0], hi = bwt.rgn[g][1];
+        const float w0 = bwt.rgn[g][2], w = hi <= lo ? 1.0f : nbg[g + 1] ? w0 + (1.0f - w0) * fm_clampf((nsum[g + 1] / (float)nbg[g + 1] - lo) / (hi - lo), 0.0f, 1.0f) : pvx_w[g];
+        if (fm_fabsf(w - pvx_w[g]) > 0.04f || (w != pvx_w[g] && (w == w0 || w == 1.0f))) {
+            pvx_w[g] = w;
+            if (pvx_dyn && pvx_x >= 0.0f)
+                pvx_one(g, PVX_REG, pvx_x);
+        }
+    }
+}
 static void pvx_mix(float F)                     /* the two sets mixed as the force has it */
 {
     const float x = fm_clampf((F - 0.3f) * (1.0f / 0.65f), 0.0f, 1.0f);
@@ -4826,18 +4855,8 @@ static void pvx_mix(float F)                     /* the two sets mixed as the fo
         return;
     pvx_x = x;
     for (g = 0; g < PVS_NB; g++)
-        for (i = 0; i < PVX_N; i++) {
-            const float *a = bwt.eq[g][i], *b = bwt.eql[g][i];
-            const int t = (int)(a[0] > 0.0f ? a[0] : b[0]);
-            if (t <= 0) {
-                pvx_c[g][i][0] = 1.0f, pvx_c[g][i][1] = pvx_c[g][i][2] = pvx_c[g][i][3] = pvx_c[g][i][4] = 0.0f;
-                continue;
-            }
-            const float fa = a[0] > 0.0f ? a[1] : b[1], fb = b[0] > 0.0f ? b[1] : a[1];
-            const float qa = a[0] > 0.0f ? a[3] : b[3], qb = b[0] > 0.0f ? b[3] : a[3];
-            const float da = a[0] > 0.0f ? a[2] : 0.0f, db = b[0] > 0.0f ? b[2] : 0.0f;
-            pvx_coef(t, fa * fm_exp2f(x * fm_log2f(fb / fa)), da + x * (db - da), qa + x * (qb - qa), pvx_c[g][i]);
-        }
+        for (i = 0; i < PVX_N; i++)
+            pvx_one(g, i, x);
 }
 static void pvx_init(void)
 {
@@ -5174,6 +5193,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
         const float dt = (float)(je - j0) * (1.0f / DR_SR), inv = 1.0f / (float)(je - j0);
         float fc, gf, a1, a2, a3;
         int nbg[PVS_N] = {0};                   /* (Bowed) each section's players sounding */
+        float nsum[PVS_N] = {0};                /* ... and their notes, summed (pvx_reg) */
         live = nb = 0;
         F += dF;
         for (g = 0; g < PVS_N; g++) {           /* 0: the voices straight into the pad; 1.. each Bowed section */
@@ -5225,6 +5245,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                     if (!g) {
                         nb++;
                         nbg[v->bg]++;
+                        nsum[v->bg] += v->note;
                     }
                     continue;
                 }
@@ -5776,8 +5797,10 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         pvs_t[1][j - j0] += s1 * zs;
                     }
                 }
-                if (g == 1)
+                if (g == 1) {
+                    pvx_reg(nbg, nsum);
                     pvx_mix(F);
+                }
 #if OM_PROF
                 const uint32_t pq_ = PROF_T();
 #endif
