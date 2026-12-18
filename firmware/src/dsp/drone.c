@@ -5529,7 +5529,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             if ((v->cut & 16u) && v->ta >= 4.0f * sg)
                                 v->cut &= (uint8_t)~16u;
                             f *= 1.0f - (ch ? bwt.ctf * (0.35f - 0.1f * F) : 0.2f) * wt;
-                            dip = 1.0f - (ch ? bwt.ctd * (0.45f - 0.25f * F) : 0.1f) * wt;
+                            dip = 1.0f - (ch ? bwt.ctd * (0.45f - 0.25f * F) * (1.0f - bwt.ctp * (1.0f - F) * (1.0f - F)) : 0.1f) * wt;
                             dip *= 1.0f - hd;
                             ring = ch ? 1.0f - 0.24f * fm_minf(wt, 1.0f)
                                  : v->tb < 0.012f || (v->hv <= 0.0f && v->ta >= 0.0f && v->ta < 0.03f) ? 0.76f : 1.0f;
