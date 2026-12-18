@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check: Bowed note changes, violins 1 and celli at f, Snap 25: a second, a third, a fifth and an
+# octave up from the root and back, 2 s a note. Not a test of its own.
+notips
+phones 1
+tap PLAY
+wait 1500
+tap HOME
+kpage 1
+spin K1 -40
+spin K1 5
+kpage 4
+turn K1 -40
+kpage 0
+set 87 100
+set 62 0
+set 63 18
+set 95 35
+set 64 1
+wait 600
+expr 50
+bowed only 17
+wav changes.wav
+chord 0 6200 1200
+chord 1 6400 1200
+chordgo 1 25
+wait 1996
+chord 0 6400 1200
+chord 1 6600 1200
+chordgo 1 25
+wait 1996
+chord 0 6200 1200
+chord 1 6400 1200
+chordgo 1 25
+wait 1996
+chord 0 6500 1200
+chord 1 6700 1200
+chordgo 1 25
+wait 1996
+chord 0 6200 1200
+chord 1 6400 1200
+chordgo 1 25
+wait 1996
+chord 0 6900 1200
+chord 1 7100 1200
+chordgo 1 25
+wait 1996
+chord 0 6200 1200
+chord 1 6400 1200
+chordgo 1 25
+wait 1996
+chord 0 7400 1200
+chord 1 7600 1200
+chordgo 1 25
+wait 1996
+chord 0 6200 1200
+chord 1 6400 1200
+chordgo 1 25
+wait 1996
+chordgo 0 25
+wait 3000
+wavstop
