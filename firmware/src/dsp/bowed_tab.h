@@ -155,3 +155,6 @@ BW(rlt, 0.22f)               /* a player letting go: the bow lifted, its sound f
 BWA(rgn, [4][3], {0.0f, 0.0f, 1.0f}, {40.0f, 52.0f, -0.6f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f})   /* each body's ninth filter (eq, eql) by its players' notes: x the third value up to the first note, full from the second (basses, celli, violins, violas; first = second: always full) */
 BW(vop, 0.1f)                /* the lowest open string's vibrato, x (only what rocking the hand gives it; nothing else can take its note) */
 BW(ctp, 0.7f)                /* a change's turn when quiet: its dip shallower by this x (1 - F)^2 (a light, slow bow turns almost unheard) */
+BW(uwt, 1.0f)                /* the pad's unison (P_PAD_UNI 2): the octave violins back in this long after the lead lets go (s) */
+BW(usw, 2.0f)                /* ... swelling from upp to the pad's force over about this (s) */
+BW(upp, 0.15f)               /* ... from this force (pp) */

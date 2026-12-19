@@ -863,7 +863,7 @@ static const gpage_t GPAGE[] = {
     {J_EDIT, PT_DRONE, V_TONE, "TONE", {0}, {0}},
     {J_EDIT, PT_DRONE, V_LIFE, "LIFE", {0}, {0}},
     {J_EDIT, PT_DRONE, V_PARTNER, "PARTNER", {0}, {0}},
-    {J_EDIT, PT_PAD, V_GRID, 0, {NA, NA, NA, NA}, {"Ensemble", "Air", "Tone", "Body"}},
+    {J_EDIT, PT_PAD, V_GRID, 0, {P_PAD_UNI, NA, NA, NA}, {"Unison", "Air", "Tone", "Body"}},
     {J_EDIT, PT_LEAD, V_GRID, 0, {NA, NA, NA, NA}, {"Sound", "Detune", "Cutoff", "Reso"}},
     {J_EDIT, PT_ARP, V_GRID, 0, {NA, NA, NA, NA}, {"Wave", "Bright", "Register", "Triad"}},
     /* ENV: the critical four, the same knob for the same job on every part */
