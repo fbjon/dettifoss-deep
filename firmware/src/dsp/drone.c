@@ -753,6 +753,11 @@ void dr_chord(int g, int main_c, int iv_c, int pon)
     post(C_CHORD, g * 4 + 2, pon);
 }
 void dr_chord_go(int on, int snap) { post(C_CHORD_GO, snap < 0 ? 0 : snap > 100 ? 100 : snap, on); }
+void dr_pad_sec(int k, int note_c)
+{
+    if (k >= 0 && k < DR_PAD_NSEC)
+        post(C_CHORD, 8 + k, note_c < 0 ? 0 : note_c > 12700 ? 12700 : note_c);
+}
 void dr_chord_rest(int snap, int bass)       /* (go's: 2 a rest, 3 one keeping the bass) */
 {
     post(C_CHORD_GO, snap < 0 ? 0 : snap > 100 ? 100 : snap, bass ? 3 : 2);
@@ -907,6 +912,7 @@ static int chord_on[DR_NGROUPS];
  * starting new notes (the pad's changes are the pad's). ch_pa: back in after a rest, over ch_pat (0 .. 1; ch_pa0
  * where the block began); ch_pr: Snap's pad part cutting the effects' tails over ch_brel (1 .. 0), by ch_k */
 static int16_t chs_main[DR_NGROUPS], chs_iv[DR_NGROUPS];
+static int16_t chs_sec[DR_PAD_NSEC];            /* (Bowed) a section's own note (cents), 0 the chord's: dr_pad_sec */
 static uint8_t chs_pon[DR_NGROUPS], ch_on;
 static float ch_ms, ch_pa = 1.0f, ch_pa0 = 1.0f, ch_pat = 0.15f, ch_brel = 0.5f, ch_pr, ch_k;
 /* DIP (dr_chord_dip): the drones' level through a change's glide, down to 1 - ch_dip at its middle and back by its
@@ -2533,8 +2539,9 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
             int ti = i;
             while (q->body && ti > 0 && !on[ti])  /* (a section's tone left out: it doubles the one under it) */
                 ti--;
-            const float nt = tone[ti] + (float)(12 * q->oct);
-            int heard = on[ti] && (q->oct >= 0 || nt * 100.0f >= PAD_SUB_LO);
+            const int own = pk->force > 0.0f && k < DR_PAD_NSEC && chs_sec[k];   /* (Bowed: a section's own note) */
+            const float nt = own ? (float)chs_sec[k] * 0.01f : tone[ti] + (float)(12 * q->oct);
+            int heard = (on[ti] || own) && (q->oct >= 0 || nt * 100.0f >= PAD_SUB_LO);
 #ifdef PV_ONLY_K                                 /* (a test: only these sections, a bit each: 1 celli, 2 and 4 violas,
                                                  * 8 violins, 16 their octave, 32 basses) */
             heard = heard && (PV_ONLY_K >> k & 1);
@@ -2868,7 +2875,9 @@ static void drain(void)
             duck_to = a ? 0.0f : 1.0f;
             break;
         case C_CHORD:
-            if (a / 4 < DR_NGROUPS) {
+            if (a >= 8 && a < 8 + DR_PAD_NSEC)
+                chs_sec[a - 8] = (int16_t)b;
+            else if (a / 4 < DR_NGROUPS) {
                 if (a % 4 == 0)
                     chs_main[a / 4] = (int16_t)b;
                 else if (a % 4 == 1)

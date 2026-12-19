@@ -306,6 +306,10 @@ void dr_seed(uint32_t s);                      /* mix s into the random generato
  * attack (released, at once on the new notes, and in again). While a chord plays, the Pitch knobs and PITCH LINK don't move the drones */
 void dr_chord(int g, int main_c, int iv_c, int pon);
 void dr_chord_go(int on, int snap);
+/* Bowed: section k plays its own note (MIDI note x 100; 0: the chord's, as sorted) from the next dr_chord_go: 0 the
+ * celli, 1 and 2 the violas, 3 the violins, 4 the violins an octave up, 5 the basses (Height's Pairs) */
+#define DR_PAD_NSEC 6
+void dr_pad_sec(int k, int note_c);
 /* a rest: the chord's notes released (as Snap says: 1.5 s in a wash, 0.6 s legato, 0.6 .. 0.3 s a pad's), and once
  * they're quiet the drones move to the notes sent since (dr_chord), so the next dr_chord_go comes in on them. A pad's
  * change keeping the bass's note carries it on, not released and in again */
