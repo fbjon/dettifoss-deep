@@ -188,6 +188,10 @@ enum {
     P_PAD_VIB, P_PAD_VRATE, P_PAD_DRIFT, P_PAD_FLFO,
     P_LEAD_VRATE, P_LEAD_FLFO,
     P_ARP_FLFO,
+    /* THE PAD'S UNISON (PROJ_FORMAT 50), Bowed: 0 off; 1 its octave violins leave the chord to play each lead note
+     * with the lead, and let go with it (back on the chord's note at the next chord); 2 the same, and a moment after
+     * the lead lets go they come back in on the chord's note, swelling from pp */
+    P_PAD_UNI,
     DR_NPARAMS
 };
 

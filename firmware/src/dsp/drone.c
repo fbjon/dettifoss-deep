@@ -101,6 +101,7 @@ static const dr_param_t PARAMS[DR_NPARAMS] = {
     {"Vibrato", -1, 50, -1}, {"Rate", -1, 80, -1}, {"Drift", -1, 50, -1}, {"Filter", 0, 200, 100},
     {"Rate", 1, 80, 52}, {"Filter", -24, 24, 0},
     {"Filter", -24, 24, 0},
+    {"Unison", 0, 2, 0},
 };
 const char *const DR_REV_NAME[DR_NREV] = {"Room", "Hall", "Cathedral", "Chorus hall", "Shimmer"};
 const char *const DR_DIV_NAME[DR_NDIV] = {"32 bars", "16 bars", "8 bars", "4 bars", "2 bars", "1 bar", "1/2", "1/4"};
@@ -675,7 +676,9 @@ void dr_param_text(int i, int v, char *b)
         *b++ = '.';
         *b++ = (char)('0' + v % 10);
         copy_s(b, "Hz");
-    } else if (i == P_LEAD_FLFO || i == P_ARP_FLFO) {   /* "+12st" */
+    } else if (i == P_PAD_UNI)
+        copy_s(b, v == 2 ? "Lead, back" : v ? "Lead" : "Off");
+    else if (i == P_LEAD_FLFO || i == P_ARP_FLFO) {   /* "+12st" */
         if (v > 0)
             *b++ = '+';
         itoa_s(v, b);
@@ -1199,6 +1202,8 @@ typedef struct {
     float gs;                                   /* ... a glide's slide: semitones from the note it leaves, then a step
                                                  * to the new one (a shift, its finger sliding); 0 a plain glide */
     float ji, jt;                               /* its just intonation now and the one it drifts to (cents) */
+    float fo;                                   /* ... its force under the section's, rising back to it (the pad's
+                                                 * unison coming back in from pp; 0 none) */
     float ga, gt, gi, gp, gz1, gz2, gH, gT;     /* the note it left, still sounding a moment (the
                                                  * section's other players not there yet): its level (0 none), the
                                                  * time since, its increment, phase, two one-poles; its hold, the new
@@ -2148,6 +2153,18 @@ static const padkind_t PAD_KIND[DR_PAD_KINDS] = {
 };
 static uint8_t padc_nv;                          /* how many voices the sounding half has */
 static float pvb_g = -1.0f;                      /* (pad_chord) Bowed: a change's glide (s; 0 legato), or -1: at once */
+/* THE PAD'S UNISON (P_PAD_UNI, Bowed): the octave violins leave the chord to play the lead's note with it, as one
+ * more section on the lead (Frej, 2026-12-19); let go with it, back on the chord's note at the next chord or (2) a
+ * moment later from pp. The mode and the lead's note are taken before the hand-over (pad_follow), played at the
+ * job's start (pvu_run); the section's players as the chord set them (pad_chord_set) */
+#define PVU_N 4
+static struct {
+    uint8_t mode, g, ag, out, n;                 /* the mode and the lead's gate (as handed over); with the lead now;
+                                                  * out: let go with it, not back yet; how many players */
+    float note, an, tq;                          /* the lead's note (MIDI) and the one they play; the time since out */
+    uint8_t i[PVU_N];                            /* each player's voice on the sounding half */
+    float off[PVU_N], pan[PVU_N], lv[PVU_N], nt[PVU_N];   /* its spread off the note, pan, level, chord note */
+} pvu;
 /* how long a bow lasts at a force (s): ~8 at p, 6 at mf, 4 at ff, ~3 at fff (a whole bow, slower when quiet) */
 static float bow_len(float f)
 {
@@ -2476,6 +2493,7 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
     const int v0 = padc_bank * PADC_HALF;
     float tone[4];
     int on[4], k, i, c, n = 0;
+    pvu.n = 0;
     tone[0] = (float)chs_main[0] * 0.01f;
     tone[1] = (float)(chs_main[0] + (chs_pon[0] ? chs_iv[0] : 0)) * 0.01f;
     tone[2] = (float)chs_main[1] * 0.01f;
@@ -2554,6 +2572,7 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
             heard = heard && k == PV_ONLY_SEC && i == (PV_ONLY_SEC == 1 ? 1 : i);
 #endif
             const float dx = pk->force > 0.0f ? bwt.detx : 1.0f;   /* (Bowed: its players' spread, x) */
+            const int uni = pk->force > 0.0f && q->body && q->tones == 8 && q->oct == 1;   /* (the octave violins) */
             for (c = 0; c < q->copies && n < PADC_HALF; c++, n++) {
                 const float o = q->copies > 1 ? (float)(2 * c) / (float)(q->copies - 1) - 1.0f : 0.0f;
                 /* (a section's players: their places and their tunings shuffled, so the flattest isn't the leftmost) */
@@ -2569,8 +2588,17 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
                 if (c)
                     heard = 0;
 #endif
-                pad_voice_set(v0 + n, q->wave, nt + (q->copies > 1 ? o * det * dx : det), (q->body ? od : o) * sp * q->w,
-                              heard ? (q->body ? lb : l) * (pk->force > 0.0f ? bwt.secg[k & 7] : 1.0f) : 0.0f, glide, i ? pk->scoop : 0.0f, q->body);
+                const float off = q->copies > 1 ? o * det * dx : det, pan = (q->body ? od : o) * sp * q->w;
+                const float lv = heard ? (q->body ? lb : l) * (pk->force > 0.0f ? bwt.secg[k & 7] : 1.0f) : 0.0f;
+                if (uni && pvu.n < PVU_N) {     /* (the unison's players, as the chord has them) */
+                    pvu.i[pvu.n] = (uint8_t)(v0 + n);
+                    pvu.off[pvu.n] = off;
+                    pvu.pan[pvu.n] = pan;
+                    pvu.lv[pvu.n] = lv;
+                    pvu.nt[pvu.n++] = nt + off;
+                }
+                pad_voice_set(v0 + n, q->wave, uni && pvu.ag ? pvu.an + off : nt + off, pan, uni && pvu.out ? 0.0f : lv,
+                              glide, i ? pk->scoop : 0.0f, q->body);
                 pv.v[v0 + n].cut &= 24u;              /* (a change's turn kept) */
                 pv.v[v0 + n].od = 100.0f * (q->copies > 1 ? o * det * dx : det);
                 pv.v[v0 + n].jt = jc[ti];
@@ -2691,6 +2719,7 @@ static void pad_chord_set_at(float glide, float g, int mc)   /* the setup, now o
 static void pad_chord(int on, int snap)          /* a chord in or let go */
 {
     const int in = on && par[P_THICK] > 0 && fade_target > 0.0f;
+    pvu.out = 0;                                 /* (the unison's players back on the chord's note) */
     if (in && padc_on && snap < DR_SNAP_PAD) {
         /* (Bowed: each player takes its note at its own bow's turn; a wash glides there, a quarter of the drones'
          * time, up to 1 s; legato goes straight to it) */
@@ -5379,7 +5408,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                 }
                 da = (v->amp - a) * inv;
                 /* (Bowed, mid-stroke or its bow lifted: its last steering kept a few steps, pv_run's quiet) */
-                qt = v->sk && v->gc >= 1.0f && v->ns <= 0.0f && v->xm1 <= 0.0f && (Fs || v->lvl <= 0.0f);
+                qt = v->sk && v->gc >= 1.0f && v->ns <= 0.0f && v->xm1 <= 0.0f && (Fs || v->lvl <= 0.0f) && v->fo == 0.0f;
                 if (qt)
                     inc = v->cinc;
                 else {
@@ -5513,7 +5542,9 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                         v->fa += ba * (r - v->fa);
                         v->fb += ba * (v->fa - v->fb);
                         w = bn * v->fb;                 /* leaning in: harder and nearer the bridge */
-                        fl = f = fm_clampf(F + 0.06f * w, 0.02f, 1.0f);
+                        fl = f = fm_clampf(F + 0.06f * w + v->fo, 0.02f, 1.0f);
+                        if (v->fo < 0.0f)        /* (the unison back in: its force up to the section's) */
+                            v->fo = v->fo > -0.002f ? 0.0f : v->fo - v->fo * fm_minf(dt * (3.0f / bwt.usw), 1.0f);
                         if (bwt.mv > 0.0f) {            /* (movement) the bow's travel: heavier at the frog (the arm's
                                                          * weight over it), lighter at the tip, the player making up for
                                                          * most of it; a swell to the stroke's middle; the section
@@ -5965,6 +5996,48 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
 }
 
 static uint8_t pad_voices = 1;                   /* the voices too (0: the lead alone, as hand() -1 asks) */
+static void pvu_set(float shift, int lead, float fo)   /* the unison's players to the lead's note (lead) or the chord's,
+                                                  * each as a legato change (or in anew, if it was quiet) */
+{
+    int j;
+    pvl_gen = (uint8_t)(pvl_gen == 255u ? 1u : pvl_gen + 1u);
+    pvb_g = 0.0f;
+    for (j = 0; j < pvu.n; j++) {
+        pv_t *v = &pv.v[pvu.i[j]];
+        if (v->wave != PV_BOWED)
+            continue;
+        pad_voice_set(pvu.i[j], PV_BOWED, lead ? shift + pvu.off[j] : pvu.nt[j], pvu.pan[j], pvu.lv[j], 0.0f, 0.0f, v->bg);
+        v->fo = fo;
+    }
+    pvb_g = -1.0f;
+}
+static void pvu_run(void)                        /* the pad's unison, at the job's start */
+{
+    const int on = pvu.mode && padc_on && PAD_KIND[pad_kind].force > 0.0f && pvu.n;
+    int j;
+    if (on && pvu.g && (!pvu.ag || pvu.note != pvu.an)) {   /* a lead note: with it */
+        pvu.ag = 1;
+        pvu.out = 0;
+        pvu.an = pvu.note;
+        pvu_set(pvu.note, 1, 0.0f);
+    } else if (pvu.ag && !(on && pvu.g)) {        /* the lead let go: they do too, or with the unison off, back */
+        pvu.ag = 0;
+        if (on) {
+            for (j = 0; j < pvu.n; j++)
+                pv.v[pvu.i[j]].lvl = 0.0f;
+            pvu.out = 1;
+            pvu.tq = 0.0f;
+        } else if (padc_on)
+            pvu_set(0.0f, 0, 0.0f);
+    }
+    if (pvu.out && on && pvu.mode == 2 && (pvu.tq += (float)pad_k * (1.0f / DR_SR)) >= bwt.uwt) {
+        pvu.out = 0;                             /* back in on the chord's note, from pp */
+        pvu_set(0.0f, 0, fm_minf(bwt.upp - pv.Ft, 0.0f));
+    } else if (pvu.out && padc_on && !pvu.mode) {   /* (the unison turned off) */
+        pvu.out = 0;
+        pvu_set(0.0f, 0, 0.0f);
+    }
+}
 /* each part's sends over the drones' (the send - 1: 0 none to add), set before the hand-over: pad, arp, lead in the order
  * they're rendered, delay then reverb; snd_on: any not 0 */
 static float snd_k[2][3];
@@ -5997,6 +6070,8 @@ void dr_pad_run(void)
     for (j = 0; j < pad_k; j++)
         padl[j] = padr[j] = 0.0f;
     pvd_flush();                                 /* (PV_DEFER: a change's setup, here on the pad's core) */
+    if (pvu.ag || pvu.out || (pvu.mode && pvu.g))
+        pvu_run();
     if (pad_voices)
         pv_run(pad_k);
     if (pvt[pvt_p].on && !pvt_defer) {          /* its last stage (Bowed's: the first core's, the next block) */
@@ -6122,6 +6197,9 @@ static void pad_follow(void)
         ex_s[i] = d > -1e-3f && d < 1e-3f ? t : ex_s[i] + d * fm_minf((float)pad_k * (1.0f / (0.03f * DR_SR)), 1.0f);
     }
     pv.fco = (dk < 0.0f ? 30.0f : 18.0f) * dk + depth * lfo_s[0];   /* DARK: the tone */
+    pvu.mode = (uint8_t)par[P_PAD_UNI];          /* the unison: the lead's note, for the job (pvu_run) */
+    pvu.g = (uint8_t)(ld.gate != 0);
+    pvu.note = ld.note;
     x = ex_s[0];                                 /* THE EXPRESSION (ALGORITHM, Frej 2026-12-01): each kind its own */
     if (PAD_KIND[pad_kind].force > 0.0f) {       /* Bowed: the bow, pp toward the fingerboard .. fff at the bridge */
         pv.Ft = 0.5f + (x < 0.0f ? 0.42f : 0.48f) * x;

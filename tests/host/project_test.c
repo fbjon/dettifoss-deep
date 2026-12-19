@@ -59,6 +59,7 @@ typedef OLD_PROJ(NP47) proj_v47_t;
 typedef OLD_BANK(NSCENES, NP47) bank_v47_t;
 typedef OLD_BANK(NPLAY, NP47) bank8_v47_t;
 typedef OLD_PROJ(NP48) proj_v48_t;
+typedef OLD_PROJ(NP49) proj_v49_t;
 
 static int fails;
 static void check(const char *what, int ok)
@@ -72,7 +73,7 @@ int main(void)
     memset(store_n, 0, sizeof store_n);
     dr_init();                                 /* (the engine's tables as at the start: the Bowed table saves only its
                                                 * changes) */
-    check("nothing saved: the defaults", project_load() == -1 && proj.format == 49u && PROJ_FORMAT == 49u &&
+    check("nothing saved: the defaults", project_load() == -1 && proj.format == 50u && PROJ_FORMAT == 50u &&
                                              proj.bank == BANK_PRESETS && proj.mtime == MTIME_DEF);
     proj.bank = 0;
     proj.par[DR_GP(0, GP_PITCH)] = 3000;
@@ -287,9 +288,9 @@ int main(void)
               scene_has(BANK_D, 7) && scene_get(BANK_D, 7)[P_ARP_REV] == 0 && !scene_has(BANK_D, 6));
         check("... the player's settings and the fine tuning kept", proj.pl.alen == 66 && proj.tun_off[2] == -5 &&
               proj.bank == 2);
-        check("... and saved as 49", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 49u &&
-                                     ((const bank_t *)store[OBJ_BANKB])->format == 49u &&
-                                     ((const bank8_t *)store[BANKX_OBJ[0]])->format == 49u);
+        check("... and saved as 50", project_save() == 0 && ((const project_t *)store[OBJ_PROJ])->format == 50u &&
+                                     ((const bank_t *)store[OBJ_BANKB])->format == 50u &&
+                                     ((const bank8_t *)store[BANKX_OBJ[0]])->format == 50u);
     }
     {   /* 48: 121 values a sound; the parts' LFOs new in 49, as they were (the pad's the Sound's) */
         static proj_v48_t o;
@@ -311,6 +312,25 @@ int main(void)
               project_load() == 0 && proj.par[P_ARP_PLUCK] == 150 && proj.par[P_PAD_VIB] == -1 &&
               proj.par[P_PAD_FLFO] == 100 && proj.par[P_LEAD_VRATE] == 52 && proj.par[P_ARP_FLFO] == 0 &&
               proj.pl.lvib == 40);
+    }
+    {   /* 49: 128 values a sound; the pad's unison new in 50, off */
+        static proj_v49_t o;
+        int k;
+        memset(store_n, 0, sizeof store_n);
+        project_defaults();
+        memset(&o, 0, sizeof o);
+        o.magic = PROJ_MAGIC;
+        o.format = 49u;
+        o.mtime = MTIME_DEF;
+        for (k = 0; k < NP49; k++)
+            o.par[k] = dr_param_info(k)->def;
+        o.par[P_ARP_FLFO] = 7;
+        o.pl.set = PLAYER_SET;
+        o.pl.lvib = 40;
+        memcpy(store[OBJ_PROJ], &o, sizeof o);
+        store_n[OBJ_PROJ] = (int)sizeof o;
+        check("a format-49 project loads: its own kept, the unison off, the player's settings",
+              project_load() == 0 && proj.par[P_ARP_FLFO] == 7 && proj.par[P_PAD_UNI] == 0 && proj.pl.lvib == 40);
     }
     printf("project: %s\n", fails ? "FAILED" : "all ok");
     return fails != 0;

@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check: the pad's unison (EDIT · PAD, Unison) on the Bowed pad at Thickness 100, mf. With the lead:
+# a note held alone, then two legato, let go (the octave violins with it), the next chord (back on the chord's
+# note). Then "Lead, back": a note, let go, and a moment later the octave violins back in from pp. Not a test of
+# its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+set 87 100
+set 128 1
+wait 600
+expr 0
+tapkey 0
+wait 2500
+wav pad-unison.wav
+wait 2500
+key 14 down
+wait 2500
+key 16 down
+key 14 up
+wait 1500
+key 19 down
+key 16 up
+wait 2000
+key 19 up
+wait 2500
+tapkey 0
+wait 4000
+set 128 2
+key 18 down
+wait 2500
+key 18 up
+wait 5000
+wavstop
+tap ENV
+wait 400
+turn SELECT 2
+wait 400
+tap EDIT
+wait 400
+shot pad-unison-edit.png
