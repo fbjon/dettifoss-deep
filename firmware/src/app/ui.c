@@ -2997,7 +2997,7 @@ static const pset_t PSET_T[] = {
     PSET("Mix drones", mix[0], 1, -LV_MIX_OFF, 6, 0), PSET("Mix pad", mix[1], 1, -LV_MIX_OFF, 6, 0),
     PSET("Mix lead", mix[2], 1, -LV_MIX_OFF, 6, 0), PSET("Mix arp", mix[3], 1, -LV_MIX_OFF, 6, 0),
     PSET("Expression", ex[0], 1, -100, 100, 0), PSET("Expr lead", ex[1], 1, -100, 100, 0),
-    PSET("Expr aim", etg, 0, 0, LV_EX_N - 1, 0),
+    PSET("Expr aim", etg, 0, 0, LV_EX_N - 1, 0), PSET("Height mode", hmode, 0, 0, LV_HM_N - 1, 0),
 };
 #define NPSET ((int)(sizeof PSET_T / sizeof PSET_T[0]))
 _Static_assert(DR_NPARAMS + NPSET <= 255, "a setting's number in one byte (main_fm1.c's 0x6C)");

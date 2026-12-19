@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): Height Average (SEL + Height), its clicks on the Live page: C A F G C,
+# then three clicks up and three down, Spread 0 and 24 (the shape rebuilt, as Top). Not a test of its own.
+notips
+tap PLAY
+wait 1500
+kpage 1
+press SEL
+turn K2 1
+turn K2 1
+release SEL
+expect hmode 2
+kpage 0
+wav height-average.wav
+tapkey 7
+wait 2500
+shot c-average.png
+tapkey 4
+wait 2500
+shot am-average.png
+tapkey 0
+wait 2500
+shot f-average.png
+tapkey 2
+wait 2500
+shot g-average.png
+tapkey 7
+wait 2500
+shot c2-average.png
+kpage 1
+turn K2 1 400
+wait 2000
+shot c-up1-average.png
+turn K2 1 400
+wait 2000
+shot c-up2-average.png
+turn K2 1 400
+wait 2000
+shot c-up3-average.png
+turn K2 -1 400
+wait 2000
+shot c-down1-average.png
+turn K2 -1 400
+wait 2000
+shot c-down2-average.png
+turn K2 -1 400
+wait 2000
+shot c-down3-average.png
+turn K3 -12 60
+wait 2000
+shot c-close-average.png
+turn K3 24 60
+wait 2500
+shot c-wide-average.png
+wavstop

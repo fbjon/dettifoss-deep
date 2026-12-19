@@ -484,6 +484,8 @@ static int expect(const char *what, const char *val)
         got = lv.dip;
     else if (!strcmp(what, "keys"))
         got = lv.mode;
+    else if (!strcmp(what, "hmode"))               /* Height's mode (SEL + Height): 0 Top, 1 Fewest, 2 Average */
+        got = lv.hmode;
     else if (!strcmp(what, "arp_bpm"))
         got = lv.abpm;
     else if (!strcmp(what, "kpage"))
