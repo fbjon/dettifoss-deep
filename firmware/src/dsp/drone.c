@@ -1256,10 +1256,14 @@ static void pvs_zero(void)                       /* the Bowed sections' bodies, 
         pv.sf[g][0] = pv.sf[g][1] = pv.sf[g][2] = pv.sh[g] = 0.0f;
     pv.sn = pv.sa[0] = pv.sa[1] = 0.0f;
 }
+static void pvt_run(void);
+static uint8_t pvt_q;
 static void pv_reset(void)
 {
     static const pv_t none;
     int i;
+    if (pvt_q)                                   /* (a last stage left: run, as it would have been) */
+        pvt_run();
     for (i = 0; i < DR_PAD_N; i++) {
         pv.v[i] = none;
         pv.v[i].gl = pv.v[i].gr = 0.70710678f;
@@ -4520,17 +4524,17 @@ static __attribute__((noinline)) void arp_run(uint32_t n)
 }
 
 /* the chorus, on padl / padr in place; nothing while it's out */
-static __attribute__((noinline)) void pv_chorus(uint32_t n)
+static __attribute__((noinline)) void pv_chorus(uint32_t n, float *xl, float *xr, float cht)
 {
     uint32_t j0, j, w = pv.chw;
-    if (pv.chm <= 0.0f && pv.cht <= 0.0f)
+    if (pv.chm <= 0.0f && cht <= 0.0f)
         return;
     for (j0 = 0; j0 < n; j0 += CR) {
         const uint32_t je = j0 + CR < n ? j0 + CR : n;
         const float dt = (float)(je - j0) * (1.0f / DR_SR), inv = 1.0f / (float)(je - j0);
         float m = pv.chm, l = pv.chl, dm, dl;
-        pv.chm += (pv.cht - pv.chm) * fm_minf(dt * (1.0f / 0.05f), 1.0f);   /* (a kind's change: 50 ms) */
-        pv.chm = pv.chm < 1e-4f && pv.cht <= 0.0f ? 0.0f : pv.chm;
+        pv.chm += (cht - pv.chm) * fm_minf(dt * (1.0f / 0.05f), 1.0f);   /* (a kind's change: 50 ms) */
+        pv.chm = pv.chm < 1e-4f && cht <= 0.0f ? 0.0f : pv.chm;
         pv.chph += 0.5f * dt;
         pv.chph -= pv.chph >= 1.0f ? 1.0f : 0.0f;
         pv.chl = fm_sinf(2.0f * FM_PI * pv.chph);
@@ -4543,10 +4547,10 @@ static __attribute__((noinline)) void pv_chorus(uint32_t n)
             const float a0 = pv_chd[(w - ia) & (PV_CH_N - 1u)], a1 = pv_chd[(w - ia - 1u) & (PV_CH_N - 1u)];
             const float b0 = pv_chd[(w - ib) & (PV_CH_N - 1u)], b1 = pv_chd[(w - ib - 1u) & (PV_CH_N - 1u)];
             const float g = 1.0f - 0.1f * m;
-            pv_chd[w] = 0.5f * (padl[j] + padr[j]);
+            pv_chd[w] = 0.5f * (xl[j] + xr[j]);
             w = (w + 1u) & (PV_CH_N - 1u);
-            padl[j] = g * (padl[j] + m * (a0 + fa * (a1 - a0)));
-            padr[j] = g * (padr[j] + m * (b0 + fb * (b1 - b0)));
+            xl[j] = g * (xl[j] + m * (a0 + fa * (a1 - a0)));
+            xr[j] = g * (xr[j] + m * (b0 + fb * (b1 - b0)));
             m += dm;
             l += dl;
         }
@@ -4580,21 +4584,21 @@ static void pv_body_init(void)
         pvb_c[b][4] = (1.0f - al / A) * a0;
     }
 }
-static __attribute__((noinline)) void pv_body(uint32_t n)
+static __attribute__((noinline)) void pv_body(uint32_t n, float *xl, float *xr, float bt)
 {
     uint32_t j0, j;
     int b, c;
-    if (pv.bm <= 0.0f && pv.bt <= 0.0f)
+    if (pv.bm <= 0.0f && bt <= 0.0f)
         return;
     for (j0 = 0; j0 < n; j0 += CR) {
         const uint32_t je = j0 + CR < n ? j0 + CR : n;
         const float dt = (float)(je - j0) * (1.0f / DR_SR);
         const float m0 = pv.bm;
-        pv.bm += (pv.bt - pv.bm) * fm_minf(dt * (1.0f / 0.05f), 1.0f);
-        pv.bm = pv.bm < 1e-4f && pv.bt <= 0.0f ? 0.0f : pv.bm;
+        pv.bm += (bt - pv.bm) * fm_minf(dt * (1.0f / 0.05f), 1.0f);
+        pv.bm = pv.bm < 1e-4f && bt <= 0.0f ? 0.0f : pv.bm;
         const float dm = (pv.bm - m0) / (float)(je - j0);
         for (c = 0; c < 2; c++) {
-            float *x = c ? padr : padl, h = pv.hz[c], m = m0;
+            float *x = c ? xr : xl, h = pv.hz[c], m = m0;
             for (j = j0; j < je; j++) {
                 float y = x[j];
                 for (b = 0; b < 4; b++) {
@@ -4673,6 +4677,24 @@ static float pv_tt;                              /* the pad's time (s), for the 
 #define PV_APBUS 2                               /* (BOWED_FULL 0) the diffusion once on the sum, not in each body:
                                                  * 1 the middle only, 2 each side */
 #endif
+#ifndef PV_TAIL
+#define PV_TAIL (PAD_AHEAD && !BOWED_FULL && PV_APBUS)   /* 1: Bowed's job leaves its last stage (pv_tail: the width
+                                                 * and the diffusion on the bodies' sum, the pad's filter, the chorus,
+                                                 * the Strings body, the sends) to the first core, which runs it in the
+                                                 * next block beside the second core's next job (the same samples) */
+#endif
+/* (pv_tail) a job's record of what its last stage reads, one for each of two jobs in a row (pvt_p: the one the job
+ * writes); its bodies' middles and widths go in the same half of pvm_mid and pvw_snd */
+typedef struct {
+    float c[BLK / CR][3];                        /* each step's pad filter (a1 a2 a3, as pv_run's glide had it) */
+    float cht, bt, apg, kd, kr;                  /* the chorus's and the body's targets, the diffusion's allpasses,
+                                                  * the pad's sends (delay, reverb) */
+    uint32_t n, cr, w;                           /* its samples, its step, the steps with the bodies' width to run */
+    uint8_t on, live, snd;                       /* run (pv_run), its voices still sounding, its sends */
+} pvt_t;
+static pvt_t pvt[2];
+static uint8_t pvt_p, pvt_defer;                 /* the half the job writes; whether it leaves its last stage to this
+                                                  * core (set at the hand-over); pvt_q, a record left here (+1, 0: none) */
 static const float PVA_MS[3] = {0.29f, 0.53f, 0.97f};
 static const float PVA_X[4] = {1.6f, 1.3f, 1.0f, 1.0f};   /* basses, celli, violins and violas */
 #if BOWED_FULL
@@ -4712,7 +4734,8 @@ static const float PVE_MS[4][6] = {{7.1f, 13.9f, 21.3f, 5.3f, 11.7f, 19.1f},   /
 #define PVW_N 1024u
 #define PVW_Q 16384.0f                           /* (the line's scale: +-2; the reference take's sends reach 0.54) */
 static int16_t pvw_line[PVW_N];
-static float pvw_snd[BLK], pvw_sh;
+static float pvw_snd[PV_CRB], pvw_sh;            /* (a step's, summed over the bodies) */
+static int16_t pvw_q[2][BLK];                    /* ... as the line takes it, a half for each of two jobs in a row (pvt_p) */
 static uint32_t pvw_lw;
 static int pvw_any;
 static const uint32_t PVW_D[6] = {(uint32_t)(3.7f * 0.9f * DR_SR / 1000.0f), (uint32_t)(10.4f * 0.9f * DR_SR / 1000.0f),
@@ -4720,35 +4743,35 @@ static const uint32_t PVW_D[6] = {(uint32_t)(3.7f * 0.9f * DR_SR / 1000.0f), (ui
                                   (uint32_t)(14.6f * 0.9f * DR_SR / 1000.0f), (uint32_t)(22.9f * 0.9f * DR_SR / 1000.0f)};
 #if PV_APBUS
 #define PVM_X 1.3f                               /* (the allpasses' times: the celli's) */
-static float pvm_mid[BLK];
+static float pvm_mid[2][BLK];
 static int16_t pvm_buf[2][3][PVA_N];
 static uint32_t pvm_w;
 #endif
-static __attribute__((noinline)) void pvw_run(uint32_t j0, uint32_t je)
+static __attribute__((noinline)) void pvw_run(int p, float *padl, float *padr, uint32_t j0, uint32_t je)
 {
     const int16_t *L = pvw_line;
+    const int16_t *snd = pvw_q[p];
     uint32_t j, w = pvw_lw;
     float h = pvw_sh;
 #if PV_APBUS
     static const uint32_t D0 = (uint32_t)(0.29f * PVM_X * DR_SR / 1000.0f + 0.5f), D1 = (uint32_t)(0.53f * PVM_X * DR_SR / 1000.0f + 0.5f),
                           D2 = (uint32_t)(0.97f * PVM_X * DR_SR / 1000.0f + 0.5f);
     uint32_t a = pvm_w;
-    const float ag = bwt.apg;
+    float *mid = pvm_mid[p];
+    const float ag = pvt[p].apg;
 #endif
     for (j = j0; j < je; j++, w = (w + 1u) & (PVW_N - 1u)) {
-        const float x = fm_clampf(pvw_snd[j - j0] * PVW_Q, -32767.0f, 32767.0f);
-        pvw_line[w] = (int16_t)x;
-        pvw_snd[j - j0] = 0.0f;
+        pvw_line[w] = snd[j];
         const float sd = (PVW_G / PVW_Q) * (0.5f * (float)L[(w - PVW_D[0]) & (PVW_N - 1u)] - 0.45f * (float)L[(w - PVW_D[3]) & (PVW_N - 1u)] +
                                             0.4f * (float)L[(w - PVW_D[1]) & (PVW_N - 1u)] - 0.35f * (float)L[(w - PVW_D[4]) & (PVW_N - 1u)] +
                                             0.3f * (float)L[(w - PVW_D[2]) & (PVW_N - 1u)] - 0.25f * (float)L[(w - PVW_D[5]) & (PVW_N - 1u)]);
         h += 0.0194f * (sd - h);
 #if PV_APBUS
         {
-            const float m = pvm_mid[j - j0];
+            const float m = mid[j];
             float x = PV_APBUS == 2 ? m + (sd - h) : m, o, v;
             int c;
-            pvm_mid[j - j0] = 0.0f;
+            mid[j] = 0.0f;
             for (c = 0; c < PV_APBUS; c++) {
                 int16_t *b0 = pvm_buf[c][0], *b1 = pvm_buf[c][1], *b2 = pvm_buf[c][2];
                 o = PVA_OUT(b0[(a - D0) & (PVA_N - 1u)]); v = x + ag * o; x = o - ag * v; b0[a] = PVA_IN(v);
@@ -4775,9 +4798,62 @@ static __attribute__((noinline)) void pvw_run(uint32_t j0, uint32_t je)
 #endif
     pvw_lw = w;
     pvw_sh = fm_flush(h);
-    pvw_any = 0;
 }
 #endif
+/* a job's last stage (pvt[p]): the bodies' width and diffusion, the pad's filter step by step as the job had it, the
+ * chorus and the Strings body; at the job's end, or (pvt_defer) on the first core in the next block */
+static __attribute__((noinline)) void pv_tail(int p, float *padl, float *padr)
+{
+    pvt_t *t = &pvt[p];
+    uint32_t j0, j;
+    int i;
+    for (j0 = 0; j0 < t->n; j0 += t->cr) {
+        const uint32_t je = j0 + t->cr < t->n ? j0 + t->cr : t->n, st = j0 / t->cr;
+        const float a1 = t->c[st][0], a2 = t->c[st][1], a3 = t->c[st][2];
+#if !BOWED_FULL
+        if (t->w >> st & 1u)
+            pvw_run(p, padl, padr, j0, je);
+#endif
+        for (i = 0; i < 2; i++) {
+            float *x = i ? padr : padl, s1 = pv.s1[i], s2 = pv.s2[i];
+            for (j = j0; j < je; j++) {
+                const float v3 = x[j] - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
+                s1 = 2.0f * v1 - s1;
+                s2 = 2.0f * v2 - s2;
+                x[j] = v2;
+            }
+            pv.s1[i] = fm_flush(s1);
+            pv.s2[i] = fm_flush(s2);
+        }
+    }
+    pv_chorus(t->n, padl, padr, t->cht);
+    pv_body(t->n, padl, padr, t->bt);
+    if (!t->live)
+        pv.s1[0] = pv.s1[1] = pv.s2[0] = pv.s2[1] = 0.0f;   /* (its tail is under the voices' release) */
+    t->on = 0;
+}
+static void pvt_run(void)                        /* (pvt_defer) the block before's last stage, here, into what
+                                                  * the effects and the mix read of it (padq, sndq) */
+{
+    const int p = pvt_q - 1;
+    pvt_t *t = &pvt[p];
+    pvt_q = 0;
+    if (!t->on)
+        return;
+#if PAD_AHEAD
+    pv_tail(p, padq_l, padq_r);
+    if (t->snd) {
+        uint32_t j;
+        for (j = 0; j < t->n; j++) {
+            const float m = 0.5f * (padq_l[j] + padq_r[j]);
+            sndq_d[j] = 0.0f;                    /* (as snd_part: added to a cleared sum) */
+            sndq_r[j] = 0.0f;
+            sndq_d[j] += m * t->kd;
+            sndq_r[j] += m * t->kr;
+        }
+    }
+#endif
+}
 static void pvs_shape(float x)
 {
     int g, b;
@@ -5058,7 +5134,7 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
     for (j = j0; j < je; j++) {
         const float hp = pvs_t[0][j - j0], sl = pvs_t[1][j - j0];
 #if !BOWED_FULL && PV_APBUS
-        pvm_mid[j - j0] += hp;                   /* (its middle: diffused on the sum, pvw_run) */
+        pvm_mid[pvt_p][j] += hp;                 /* (its middle: diffused on the sum, pvw_run) */
         padl[j] += sl;
         padr[j] -= sl;
 #else
@@ -5131,6 +5207,7 @@ static __attribute__((noinline)) void pvb_one(const pvb_t *p, float *ol, float *
  * section's two sides (pvs_t), a section at a time, and through its body (pvs_body) */
 static __attribute__((noinline)) void pv_run(uint32_t n)
 {
+    pvt_t *t = &pvt[pvt_p];                     /* (its last stage's record: pv_tail) */
     uint32_t j0, j;
     int i, g, live = 0, nb = 0, qt, Fs;
     const padkind_t *pk = &PAD_KIND[pad_kind];
@@ -5853,14 +5930,14 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
             }
         }
 #if !BOWED_FULL
-        if (pvw_any) {
-#if OM_PROF
-            const uint32_t pw_ = PROF_T();
-#endif
-            pvw_run(j0, je);
-#if OM_PROF
-            dr_prof.cur[10] += PROF_T() - pw_;
-#endif
+        if (pvw_any) {                          /* (the bodies' width and diffusion: pv_tail) */
+            int16_t *q = pvw_q[pvt_p];
+            for (j = j0; j < je; j++) {
+                q[j] = (int16_t)fm_clampf(pvw_snd[j - j0] * PVW_Q, -32767.0f, 32767.0f);
+                pvw_snd[j - j0] = 0.0f;
+            }
+            t->w |= 1u << (j0 / cr);
+            pvw_any = 0;
         }
 #endif
         pv_tt = pv_tt + dt >= 600.0f ? pv_tt + dt - 600.0f : pv_tt + dt;   /* (a jump in the wander each 10 min) */
@@ -5870,23 +5947,18 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
         a1 = 1.0f / (1.0f + gf * (gf + pv.k));
         a2 = gf * a1;
         a3 = gf * a2;
-        for (i = 0; i < 2; i++) {
-            float *x = i ? padr : padl, s1 = pv.s1[i], s2 = pv.s2[i];
-            for (j = j0; j < je; j++) {
-                const float v3 = x[j] - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
-                s1 = 2.0f * v1 - s1;
-                s2 = 2.0f * v2 - s2;
-                x[j] = v2;
-            }
-            pv.s1[i] = fm_flush(s1);
-            pv.s2[i] = fm_flush(s2);
-        }
+        t->c[j0 / cr][0] = a1;                  /* (the pad's filter: pv_tail) */
+        t->c[j0 / cr][1] = a2;
+        t->c[j0 / cr][2] = a3;
     }
-    pv_chorus(n);
-    pv_body(n);
+    t->n = n;
+    t->cr = cr;
+    t->live = (uint8_t)live;
+    t->cht = pv.cht;
+    t->bt = pv.bt;
+    t->apg = bwt.apg;
+    t->on = 1;
     pv.live = live;
-    if (!live)
-        pv.s1[0] = pv.s1[1] = pv.s2[0] = pv.s2[1] = 0.0f;   /* (its tail is under the voices' release) */
     if (!nb && pv.sb)
         pvs_zero();                             /* (the bodies' tails: under the players' release) */
     pv.sb = (uint8_t)(nb > 0);
@@ -5927,10 +5999,19 @@ void dr_pad_run(void)
     pvd_flush();                                 /* (PV_DEFER: a change's setup, here on the pad's core) */
     if (pad_voices)
         pv_run(pad_k);
+    if (pvt[pvt_p].on && !pvt_defer) {          /* its last stage (Bowed's: the first core's, the next block) */
+#if OM_PROF
+        const uint32_t pw_ = PROF_T();
+#endif
+        pv_tail(pvt_p, padl, padr);
+#if OM_PROF
+        dr_prof.cur[10] += PROF_T() - pw_;
+#endif
+    }
 #if OM_PROF
     const uint32_t ps_ = PROF_T();
 #endif
-    if (snd_on)
+    if (snd_on && !pvt_defer)                   /* (pvt_defer: with its last stage, pvt_run) */
         snd_part(0);
 #if OM_PROF
     dr_prof.cur[11] += PROF_T() - ps_;
@@ -6119,6 +6200,17 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
                     snd_on |= (uint8_t)(snd_k[s][i] != 0.0f);
                 }
             PROF_LAP(13);
+#if PV_TAIL
+            pvt_defer = (uint8_t)(PAD_KIND[pad_kind].force > 0.0f);   /* Bowed's job leaves its last stage here */
+            if (pvt_q && !pvt_defer)
+                pvt_run();                       /* (the one left before a job that runs its own) */
+#endif
+            pvt_p ^= 1u;
+            pvt[pvt_p].on = 0;
+            pvt[pvt_p].w = 0;
+            pvt[pvt_p].snd = snd_on;
+            pvt[pvt_p].kd = snd_k[0][0];
+            pvt[pvt_p].kr = snd_k[1][0];
 #if OM_PROF
             if (dr_prof.flags & 1u)              /* (the second core idle: the pad silent, not rendered here) */
                 pad_voices = 0;
@@ -6131,6 +6223,13 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
             }
             PROF_LAP(14);
         }
+#if PV_TAIL
+        if (pvt_q) {                             /* the block before's last stage, beside this block's job */
+            PROF_LAP(0);
+            pvt_run();
+            PROF_LAP(10);
+        }
+#endif
         PROF_LAP(0);
         for (j = 0; j < k; j++)
             mixl[j] = mixr[j] = 0.0f;
@@ -6253,10 +6352,16 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
         }
         PROF_LAP(4);
 #if PAD_AHEAD
-        if (pad == 2 && pad_wait() != 0)         /* this block's pad path, rendered beside the drones and the
+        if (pad == 2 && pad_wait() != 0) {       /* this block's pad path, rendered beside the drones and the
                                                   * effects, for the next block */
             pad = 0;                             /* dropped: silent */
-        else if (pad == 1)
+#if PV_TAIL
+            for (j = 0; j < BLK; j++)            /* (what its bodies left for the width) */
+                pvm_mid[pvt_p][j] = 0.0f;
+            for (j = 0; j < PV_CRB; j++)
+                pvw_snd[j] = 0.0f;
+#endif
+        } else if (pad == 1)
             dr_pad_run();
         PROF_LAP(5);
         padq_on = (uint8_t)(pad != 0);
@@ -6265,7 +6370,10 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
                 padq_l[j] = padl[j];
                 padq_r[j] = padr[j];
             }
-            if (snd_on)
+#if PV_TAIL
+            pvt_q = (uint8_t)(pvt_defer ? pvt_p + 1u : 0u);
+#endif
+            if (snd_on && !pvt_defer)
                 for (j = 0; j < k; j++) {
                     sndq_d[j] = snd_d[j];
                     sndq_r[j] = snd_r[j];
