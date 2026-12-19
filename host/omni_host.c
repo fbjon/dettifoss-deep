@@ -484,8 +484,11 @@ static int expect(const char *what, const char *val)
         got = lv.dip;
     else if (!strcmp(what, "keys"))
         got = lv.mode;
-    else if (!strcmp(what, "hmode"))               /* Height's mode (SEL + Height): 0 Top, 1 Fewest, 2 Average */
+    else if (!strcmp(what, "hmode"))               /* Height's mode (SEL + Height): 0 Top, 1 Fewest, 2 Average, 3 Pairs */
         got = lv.hmode;
+    else if (!strncmp(what, "psec", 4) && what[4] >= '0' && what[4] <= '5')   /* Pairs: a Bowed section's note
+                                                    * (0 celli .. 5 basses), 0 the chord's */
+        got = lv.vx == 2 ? lv.ps[what[4] - '0'] : 0;
     else if (!strcmp(what, "arp_bpm"))
         got = lv.abpm;
     else if (!strcmp(what, "kpage"))

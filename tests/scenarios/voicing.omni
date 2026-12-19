@@ -78,3 +78,43 @@ expect top 88
 expect note1 79
 expect note2 88
 expect note3 84
+# Pairs: the Bowed sections in two groups by turns, each to the chord's next tone; from C (Spread 12, the top C5):
+# E4 G4 C5 over C3. Up: violins 1 C6 to E6 and the violas E4 G4 to G4 C5; up: violins 2 C5 to E5 and the celli C3 to
+# E3; the basses hold C2. Down twice: back where it began, the sections the chord's again after a new chord
+turn K3 12
+turn K2 -4
+wait 300
+expect top 72
+press SEL
+turn K2 1
+turn K2 1
+turn K2 1
+release SEL
+expect hmode 3
+turn K2 1
+wait 300
+expect psec4 88
+expect psec1 67
+expect psec2 72
+expect psec3 72
+expect psec0 48
+turn K2 1
+wait 300
+expect psec3 76
+expect psec0 52
+expect psec5 36
+expect top 76
+turn K2 -1
+wait 300
+turn K2 -1
+wait 300
+expect psec1 64
+expect psec2 67
+expect psec3 72
+expect psec4 84
+expect psec0 48
+expect top 72
+tapkey 13
+tapkey 4
+wait 300
+expect psec4 0

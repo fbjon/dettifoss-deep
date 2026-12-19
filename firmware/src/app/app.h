@@ -93,7 +93,7 @@ typedef struct {                         /* THE PLAYER'S SETTINGS on the Live pa
     uint8_t dip;                         /* Dip (SEL + Snap): the drones' level at the middle of a change's glide,
                                          * 100 - dip % (0 in a project from before it: no dip) */
     uint8_t hmode;                       /* Height's mode (SEL + Height): 0 Top (as a project from before it), 1 Fewest,
-                                         * 2 Average */
+                                         * 2 Average, 3 Pairs */
 } player_t;
 
 #define PG_MAX 240                       /* the steps of every section together, at most */
