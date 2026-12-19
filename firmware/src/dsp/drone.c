@@ -4995,8 +4995,12 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
         pvs_t[0][j - j0] = v2 - h;
         pvs_t[1][j - j0] = sl;
     }
-    for (b = 0; b + 1 < pvx_n[g]; b += 2) {      /* its own EQ (mixed by force, pvx_mix): two
-                                                 * filters at a time over the step, their coefficients held */
+    {                                            /* its own EQ (mixed by force, pvx_mix): two filters at a time
+                                                 * over the step, their coefficients held; the register filter
+                                                 * (PVX_REG) on the sides too, in the same pass as the middle's (a low
+                                                 * cut there: the sides would keep what the middle's lost) */
+    const int nr = pvx_n[g] > PVX_REG && pvx_dyn ? PVX_REG : pvx_n[g];
+    for (b = 0; b + 1 < nr; b += 2) {
         const float c0 = pvx_c[g][b][0], c1 = pvx_c[g][b][1], c2 = pvx_c[g][b][2], c3 = pvx_c[g][b][3], c4 = pvx_c[g][b][4];
         const float d0 = pvx_c[g][b + 1][0], d1 = pvx_c[g][b + 1][1], d2 = pvx_c[g][b + 1][2], d3 = pvx_c[g][b + 1][3],
                     d4 = pvx_c[g][b + 1][4];
@@ -5016,7 +5020,28 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
         pvx_z[g][b + 1][0] = y0;
         pvx_z[g][b + 1][1] = y1;
     }
-    for (; b < pvx_n[g]; b++) {                  /* (an odd one) */
+    if (nr < pvx_n[g]) {                         /* the register filter, the middle and the sides together */
+        const float c0 = pvx_c[g][PVX_REG][0], c1 = pvx_c[g][PVX_REG][1], c2 = pvx_c[g][PVX_REG][2],
+                    c3 = pvx_c[g][PVX_REG][3], c4 = pvx_c[g][PVX_REG][4];
+        float z0 = pvx_z[g][PVX_REG][0], z1 = pvx_z[g][PVX_REG][1], s0 = pvx_zs[g][0], s1 = pvx_zs[g][1];
+        float *t0 = pvs_t[0], *t1 = pvs_t[1];
+        const uint32_t n = je - j0;
+        for (j = 0; j < n; j++) {
+            const float x = t0[j], o = c0 * x + z0, xs = t1[j], os = c0 * xs + s0;
+            z0 = c1 * x - c3 * o + z1;
+            z1 = c2 * x - c4 * o;
+            s0 = c1 * xs - c3 * os + s1;
+            s1 = c2 * xs - c4 * os;
+            t0[j] = o;
+            t1[j] = os;
+        }
+        pvx_z[g][PVX_REG][0] = z0;
+        pvx_z[g][PVX_REG][1] = z1;
+        pvx_zs[g][0] = fm_flush(s0);
+        pvx_zs[g][1] = fm_flush(s1);
+        b = PVX_REG + 1;
+    }
+    for (; b < pvx_n[g]; b++) {                  /* (an odd one, or the one after the register filter) */
         const float c0 = pvx_c[g][b][0], c1 = pvx_c[g][b][1], c2 = pvx_c[g][b][2], c3 = pvx_c[g][b][3], c4 = pvx_c[g][b][4];
         float z0 = pvx_z[g][b][0], z1 = pvx_z[g][b][1], *t0 = pvs_t[0];
         const uint32_t n = je - j0;
@@ -5029,20 +5054,6 @@ static __attribute__((noinline)) void pvs_body(int g, uint32_t j0, uint32_t je)
         pvx_z[g][b][0] = z0;
         pvx_z[g][b][1] = z1;
     }
-    if (pvx_n[g] > PVX_REG && pvx_dyn) {         /* the register filter on the sides too (a low cut there: the
-                                                 * sides would keep what the middle's lost) */
-        const float c0 = pvx_c[g][PVX_REG][0], c1 = pvx_c[g][PVX_REG][1], c2 = pvx_c[g][PVX_REG][2],
-                    c3 = pvx_c[g][PVX_REG][3], c4 = pvx_c[g][PVX_REG][4];
-        float z0 = pvx_zs[g][0], z1 = pvx_zs[g][1], *t1 = pvs_t[1];
-        const uint32_t n = je - j0;
-        for (j = 0; j < n; j++) {
-            const float x = t1[j], o = c0 * x + z0;
-            z0 = c1 * x - c3 * o + z1;
-            z1 = c2 * x - c4 * o;
-            t1[j] = o;
-        }
-        pvx_zs[g][0] = fm_flush(z0);
-        pvx_zs[g][1] = fm_flush(z1);
     }
     for (j = j0; j < je; j++) {
         const float hp = pvs_t[0][j - j0], sl = pvs_t[1][j - j0];
