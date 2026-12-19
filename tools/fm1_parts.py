@@ -28,6 +28,7 @@ PARTS = [
     (12, "first", "  commands and macros"),
     (13, "first", "  the pad's controls (pad_follow)"),
     (14, "first", "  the hand-over"),
+    (10, "first", "  the pad's last stage: width, diffusion, filter (Bowed: here, the block before's)"),
     (15, "first", "  the LFOs"),
     (1, "first", "the drones"),
     (3, "first", "the lead and the arp"),
@@ -37,7 +38,6 @@ PARTS = [
     (7, "first", "the first core's whole render"),
     (8, "second", "the second core's whole job"),
     (9, "second", "  the bodies"),
-    (10, "second", "  the shared width and diffusion"),
     (11, "second", "  the sends"),
 ]
 COUNTS = [
