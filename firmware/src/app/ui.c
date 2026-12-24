@@ -2991,7 +2991,7 @@ static const pset_t PSET_T[] = {
     PSET("Way", hold, 0, 0, 1, 0), PSET("Height", height, 1, LV_H_LO, LV_H_HI, 72),
     PSET("Spread", spread, 1, 0, LV_S_HI, 12), PSET("Chord oct", oct, 1, -1, 1, 0), PSET("Lead oct", loct, 1, -1, 1, 0),
     PSET("Arp tempo", abpm, 0, DR_ARP_BPM_MIN, DR_ARP_BPM_MAX, 90), PSET("Arp div", adiv, 0, 0, DR_ARP_NDIV - 1, 1),
-    PSET("Arp pattern", apat, 0, 0, DR_ARP_NPAT - 1, 0), PSET("Arp length", alen, 0, 0, 100, 40),
+    PSET("Arp pattern", apat, 0, 0, DR_ARP_NSEL - 1, 0), PSET("Arp length", alen, 0, 0, 100, 40),
     PSET("Lead sound", lsnd, 0, 0, DR_LEAD_KINDS, 0), PSET("Lead glide", lglide, 0, 0, LV_GLIDE_HI, 7),
     PSET("Lead vibrato", lvib, 0, 0, 200, 100), PSET("Lead press", lpress, 0, 0, 200, 100),
     PSET("Mix drones", mix[0], 1, -LV_MIX_OFF, 6, 0), PSET("Mix pad", mix[1], 1, -LV_MIX_OFF, 6, 0),
@@ -3062,7 +3062,7 @@ void ui_setting_text(int i, int v, char *b)   /* as the screen says it (20 bytes
     case 3: t = v ? "HOLD" : "REST"; break;
     case 4: scopy(b, NOTE[v % 12]); itoa_u((uint32_t)(v / 12 - 1), lv_end(b)); return;
     case 9: t = ARP_DIV_NAME[v % DR_ARP_NDIV]; break;
-    case 10: scopy(b, ARP_KIND_NAME[v / DR_ARP_NOCT % DR_ARP_NKIND]); scat(b, ARP_OCT_NAME[v % DR_ARP_NOCT]); return;
+    case 10: arp_pat_name(b, v % DR_ARP_NSEL); return;
     case 12: t = v ? LEAD_NAME[(v - 1) % DR_LEAD_KINDS] : "Preset's"; break;
     case 16: case 17: case 18: case 19:
         if (v <= -LV_MIX_OFF)
