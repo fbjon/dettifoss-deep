@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# the same-samples check (tools/same_samples.py): the pad's figures (an ostinato: ARP's Pattern past the arp's own),
-# on the starting sound (Bowed) over the progression's steps at Snap 50, Thickness 100, 90 BPM: Rock, Rock light,
-# Turns and Neighbour a step a beat (1/4), Triplets on 1/8T; then Triplets and Rock on the saws, Triplets on Strings;
-# then ARP off in a figure (the chord's notes again). Not a test of its own.
+# the same-samples check (tools/same_samples.py): the pad's figures (an ostinato), chosen with SEL + ARP, on the
+# starting sound (Bowed) over the progression's steps at Snap 50, Thickness 100, 90 BPM: Rock, Rock light, Turns and
+# Neighbour a step a beat (1/4), Triplets on 1/8T; then Triplets and Rock on the saws, Triplets on Strings; then ARP
+# off in a figure (the chord's notes again). Not a test of its own.
 notips
 tap PLAY
 wait 1500
@@ -13,9 +13,10 @@ kpage 0
 set 87 100
 tap ARP
 wait 300
+tap SEL+ARP
+wait 300
 press ARP
 turn K2 -1
-turn K3 57
 wait 300
 release ARP
 shot pad-ostinato-card.png

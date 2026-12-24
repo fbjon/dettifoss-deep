@@ -235,6 +235,7 @@ static void live_preset(int32_t e);
 static void live_arp(void);
 static int live_arp_on(void);
 static void live_arp_knob(int i, int32_t e);
+static void live_arp_mode(void);
 static void live_home(void);
 static void live_oct(int up);
 static void live_page_turn(int32_t e);
@@ -2211,8 +2212,11 @@ static void input(void)
             else if (!(ui.btn_used & m))
                 live_edit();
         } else if (i == B_ARP && ui.view == V_LIVE) {  /* ARP on the Live page: a tap the arp on / off; held, its
-                                                        * knobs (live.c) */
-            if (btn & m)
+                                                        * knobs; SEL + ARP: the arp or the pad's figure (live.c) */
+            if ((btn & m) && (btn >> B_SEL & 1u)) {
+                ui.btn_used |= 1u << B_SEL | m;
+                live_arp_mode();
+            } else if (btn & m)
                 ui.btn_used &= ~m;
             else if (!(ui.btn_used & m))
                 live_arp();

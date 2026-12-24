@@ -131,6 +131,7 @@ static struct {
     int16_t vu[3];
     int16_t ps[DR_PAD_NSEC];                   /* Pairs: each Bowed section's note (MIDI) */
     int8_t pc;                                 /* ... the clicks up since the chord (down: fewer) */
+    uint8_t aother;                            /* the Pattern of ARP's other mode (SEL + ARP): the arp's or the pad's figure */
 } lv = {-1, 0, 0, -1, 0, 0, 0, 50, {0, 0, 0, 0}, 0, 0, -1, -1, 0, -1, 0, 0, 60, 12, 0, 0, 0, 0, 0, "", {0}, 0, 0, 0,
         0, 0, 0, 90, 1, 0, 40, 0, 0, 0, 7, 100, 100, {0, 0, 0, 0}, 0, 0, 0, -1, 0, 0, 0, 0, 0};
 
@@ -1322,12 +1323,27 @@ static void arp_pat_name(char *q, int p)       /* a Pattern's name: the arp's, o
         q++;
     scopy(q, ARP_OCT_NAME[p % DR_ARP_NOCT]);
 }
+static int live_fig(void) { return lv.apat >= DR_ARP_NPAT; }   /* ARP plays the pad's figure, not the arp */
 static void live_arp(void)                     /* ARP tapped on the page: the arp on / off */
 {
     lv.arp ^= 1u;
     dr_arp(lv.arp);
-    scopy(ui.glab[0], "ARP");
+    scopy(ui.glab[0], live_fig() ? "PAD FIGURE" : "ARP");
     scopy(ui.glab[1], lv.arp ? "ON" : "OFF");
+    ui.glab_until = plat_ms() + 1500u;
+    ui.act_t = plat_ms();
+}
+static void live_arp_mode(void)                /* SEL + ARP: ARP plays the arp or the pad's figure (each its last
+                                                * Pattern) */
+{
+    const uint8_t p = lv.apat;
+    lv.apat = lv.aother;
+    lv.aother = p;
+    if ((lv.apat >= DR_ARP_NPAT) == (p >= DR_ARP_NPAT))   /* (none kept yet: the other mode's first) */
+        lv.apat = p >= DR_ARP_NPAT ? 0u : (uint8_t)DR_ARP_NPAT;
+    dr_arp_set(2, lv.apat);
+    scopy(ui.glab[0], live_fig() ? "PAD FIGURE" : "ARP");
+    arp_pat_name(ui.glab[1], lv.apat);
     ui.glab_until = plat_ms() + 1500u;
     ui.act_t = plat_ms();
 }
@@ -1359,10 +1375,13 @@ static void live_arp_knob(int i, int32_t e)    /* ARP held, a knob: Tempo, Divis
         scopy(q, ARP_DIV_NAME[lv.adiv]);
         break;
     case 2:
-        v = (int)lv.apat + (e > 0 ? 1 : -1);
-        lv.apat = (uint8_t)(v < 0 ? 0 : v >= DR_ARP_NSEL ? DR_ARP_NSEL - 1 : v);
+        {                                      /* (the mode's own: the arp's patterns, or the pad's figures) */
+            const int lo = live_fig() ? DR_ARP_NPAT : 0, hi = live_fig() ? DR_ARP_NSEL - 1 : DR_ARP_NPAT - 1;
+            v = (int)lv.apat + (e > 0 ? 1 : -1);
+            lv.apat = (uint8_t)(v < lo ? lo : v > hi ? hi : v);
+        }
         dr_arp_set(2, lv.apat);
-        scopy(ui.glab[0], "ARP PATTERN");
+        scopy(ui.glab[0], live_fig() ? "PAD FIGURE" : "ARP PATTERN");
         arp_pat_name(q, lv.apat);
         break;
     default:
@@ -1575,7 +1594,7 @@ static const char *lv_top_name(void)           /* the top note's place in the ch
 static void lk_live_card(int i, int32_t x, int32_t cx, int on)
 {
     static const char *const KEYS_SUB[LV_NMODE] = {"roots", "shape", "keyboard"};
-    const char *name = KP_CARD[lv.page][i], *sub = "";
+    const char *name = lv.page == KP_ARP && i == 2 && live_fig() ? "Figure" : KP_CARD[lv.page][i], *sub = "";
     const uint16_t acc = LK_DRONE[LK_G];
     const felucca_font_t *fn, *fb;
     int dim = 0, frac = -1;
@@ -1627,7 +1646,7 @@ static void lk_live_card(int i, int32_t x, int32_t cx, int on)
     case KP_ARP * 4 + 2:
         if (lv.apat >= DR_ARP_NPAT) {          /* (the pad's figure) */
             scopy(t, OST_CARD[(lv.apat - DR_ARP_NPAT) % DR_OST_N]);
-            sub = "the pad";
+            sub = "pad";
         } else {
             scopy(t, ARP_PAT_CARD[lv.apat / DR_ARP_NOCT]);
             sub = ARP_OCT_CARD[lv.apat % DR_ARP_NOCT];
@@ -1636,6 +1655,7 @@ static void lk_live_card(int i, int32_t x, int32_t cx, int on)
     case KP_ARP * 4 + 3:
         itoa_u(lv.alen, t);
         frac = lv.alen;
+        dim = live_fig();                      /* (a figure's notes are the pad's: no Length) */
         break;
     case KP_LEAD * 4:
         scopy(t, LEAD_NAME[lv.lsnd ? lv.lsnd - 1 : lv.lpk]);
@@ -1774,6 +1794,7 @@ static void live_apply(void)                   /* the settings as the project ha
     lv.abpm = proj.pl.abpm < DR_ARP_BPM_MIN ? DR_ARP_BPM_MIN : proj.pl.abpm > DR_ARP_BPM_MAX ? DR_ARP_BPM_MAX : proj.pl.abpm;
     lv.adiv = proj.pl.adiv < DR_ARP_NDIV ? proj.pl.adiv : 1u;
     lv.apat = proj.pl.apat < DR_ARP_NSEL ? proj.pl.apat : 0u;
+    lv.aother = lv.apat;                       /* (the other mode's first, at SEL + ARP) */
     lv.alen = proj.pl.alen > 100 ? 100 : proj.pl.alen;
     dr_arp_set(0, lv.abpm);
     dr_arp_set(1, lv.adiv);
