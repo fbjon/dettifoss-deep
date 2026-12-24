@@ -360,8 +360,22 @@ enum {                                         /* the arp's patterns (drone.c, a
 };
 #define DR_ARP_NOCT 3                          /* over one octave, two (up), two (the first under) */
 #define DR_ARP_NPAT (DR_ARP_NKIND * DR_ARP_NOCT)   /* a pattern: kind * DR_ARP_NOCT + octaves */
+enum {                                         /* past the arp's patterns, the pad's own figures (an ostinato, drone.c
+                                                * OST_FIG): the arp silent, the pad's upper sections moving a chord tone
+                                                * on its steps, legato (on its tones: 1 the bass, 2 3 4 low to high, 5
+                                                * Strings' and Bowed's octave over 4) */
+    DR_OST_ROCK,                               /* 3 up on steps 2 and 4, 4 down on 3 (a step a beat: 1/4) */
+    DR_OST_ROCK_LIGHT,                         /* 3 up every second step */
+    DR_OST_TRIPLETS,                           /* 4 and 5 interlocking over six steps (1/8T): a b a b - - against
+                                                * b - - a b a, b the chord tone over a */
+    DR_OST_TURNS,                              /* 2 3 4 5 each turning 0 up 0 down, a step apart */
+    DR_OST_NEIGHBOUR,                          /* 4 a scale step up on step 2, 2 one down on 4 */
+    DR_OST_N
+};
+#define DR_ARP_NSEL (DR_ARP_NPAT + DR_OST_N)   /* the Pattern's choices: the arp's, then the pad's figures */
 void dr_arp(int on);
-void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock wins), 1 division, 2 pattern, 3 length;
+void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock wins), 1 division, 2 pattern (or a pad
+                                                * figure: DR_ARP_NPAT + DR_OST_*), 3 length;
                                                 * a Preset's sound: 4 wave (DR_SINE .. DR_SQUARE, -1 the pad's kind's),
                                                 * 5 brightness (semitones on its filter, -36 .. 12), 6 register
                                                 * (semitones, -12 .. 24), 7 triad (1: the chord's fourth tone left out),

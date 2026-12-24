@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the pad's figures (an ostinato: ARP's Pattern past the arp's own),
+# on the starting sound (Bowed) over the progression's steps at Snap 50, Thickness 100, 90 BPM: Rock, Rock light,
+# Turns and Neighbour a step a beat (1/4), Triplets on 1/8T; then Triplets and Rock on the saws, Triplets on Strings;
+# then ARP off in a figure (the chord's notes again). Not a test of its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+kpage 1
+turn K1 50
+kpage 0
+set 87 100
+tap ARP
+wait 300
+press ARP
+turn K2 -1
+turn K3 57
+wait 300
+release ARP
+shot pad-ostinato-card.png
+wav ost-rock.wav
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+wavstop
+press ARP
+turn K3 1
+wait 300
+release ARP
+wav ost-rock-light.wav
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+wavstop
+press ARP
+turn K3 1
+turn K2 2
+wait 300
+release ARP
+wav ost-triplets.wav
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+wavstop
+press ARP
+turn K3 1
+turn K2 -2
+wait 300
+release ARP
+wav ost-turns.wav
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+wavstop
+press ARP
+turn K3 1
+wait 300
+release ARP
+wav ost-neighbour.wav
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+wavstop
+padkind 0
+wait 300
+press ARP
+turn K3 -2
+turn K2 2
+wait 300
+release ARP
+wav ost-saws-triplets.wav
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+wavstop
+press ARP
+turn K3 -2
+turn K2 -2
+wait 300
+release ARP
+wav ost-saws-rock.wav
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+wavstop
+padkind 3
+wait 300
+press ARP
+turn K3 2
+turn K2 2
+wait 300
+release ARP
+wav ost-strings-triplets.wav
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+wavstop
+padkind 4
+wait 300
+wav ost-off.wav
+tapkey 0
+wait 2000
+tap ARP
+wait 2500
+wavstop

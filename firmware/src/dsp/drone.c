@@ -2484,6 +2484,48 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
     if (lvl > 0.0f)
         pv.live = 1;
 }
+/* THE PAD'S FIGURES (an ostinato: DR_OST_*, past the arp's patterns): on the arp's steps, the pad's upper sections a
+ * chord tone (the neighbour's, a scale step) off their notes, each step a legato change (Bowed: its players' own,
+ * at their bows; the others a quick glide), while the drones keep the chord. A figure's moves by tone: 2 3 4 low to
+ * high, then the octave over 4 (Strings' and Bowed's own section; elsewhere the octave goes with its tone). ost_w
+ * the step's, ost_d the setup's (pad_chord_set_at takes them up with the rest, for the second core) */
+#define OST_NB 9                                 /* (a move of a scale step, not a chord tone: up, or -OST_NB down) */
+#define OST_GL 0.04f                             /* (s) a step's glide, where the pad's voices glide */
+static const int8_t OST_FIG[DR_OST_N][6][4] = {
+    {{0, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, -1, 0}, {0, 1, 0, 0}},                                  /* rock */
+    {{0, 0, 0, 0}, {0, 1, 0, 0}},                                                                /* rock light */
+    {{0, 0, 0, 1}, {0, 0, 1, 1}, {0, 0, 0, 1}, {0, 0, 1, 0}, {0, 0, 1, 1}, {0, 0, 1, 0}},       /* triplets */
+    {{0, 1, 0, -1}, {1, 0, -1, 0}, {0, -1, 0, 1}, {-1, 0, 1, 0}},                                /* turns */
+    {{0, 0, 0, 0}, {0, 0, OST_NB, 0}, {0, 0, 0, 0}, {-OST_NB, 0, 0, 0}}};                        /* neighbour */
+static const uint8_t OST_LEN[DR_OST_N] = {4, 2, 6, 4, 4};
+static int8_t ost_w[4], ost_d[4];
+static uint8_t ost_on;
+static uint32_t ost_step;
+static float ost_ph;
+/* a note x moved d of the chord's tones (in any octave) up or down; *j the tone it lands on. The neighbour's: a
+ * whole step, a half where the whole would be a tritone over the bass */
+static float ost_move(float x, int d, const float *tone, const int *on, int *j)
+{
+    if (d == OST_NB || d == -OST_NB) {
+        const float s = d > 0 ? 2.0f : -2.0f;
+        const int iv = (((int)fm_floorf(x + s - tone[0] + 0.5f)) % 12 + 12) % 12;
+        return x + (iv == 6 ? 0.5f * s : s);
+    }
+    for (; d; d += d > 0 ? -1 : 1) {
+        float b = d > 0 ? 1e9f : -1e9f;
+        int a;
+        for (a = 0; a < 4; a++) {
+            if (!on[a])
+                continue;
+            const float c = d > 0 ? tone[a] + 12.0f * (fm_floorf((x + 0.5f - tone[a]) * (1.0f / 12.0f)) + 1.0f)
+                                  : tone[a] - 12.0f * (fm_floorf((tone[a] - x + 0.5f) * (1.0f / 12.0f)) + 1.0f);
+            if (d > 0 ? c < b : c > b)
+                b = c, *j = a;
+        }
+        x = b;
+    }
+    return x;
+}
 static void pad_chord_set(float glide, int thick)   /* the sounding half's notes, spread and levels, as Thickness says */
 {
     pvl_gen = (uint8_t)(pvl_gen == 255u ? 1u : pvl_gen + 1u);   /* (a new change: its leaders anew) */
@@ -2562,7 +2604,11 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
             while (q->body && ti > 0 && !on[ti])  /* (a section's tone left out: it doubles the one under it) */
                 ti--;
             const int own = pk->force > 0.0f && k < DR_PAD_NSEC && chs_sec[k];   /* (Bowed: a section's own note) */
-            const float nt = own ? (float)chs_sec[k] * 0.01f : tone[ti] + (float)(12 * q->oct);
+            const int r = q->tones == 8 && q->oct == 1 ? 3 : i - 1;   /* (its move in a figure: by tone, or the octave's) */
+            int tj = ti;
+            float nt = own ? (float)chs_sec[k] * 0.01f : tone[ti] + (float)(12 * q->oct);
+            if (r >= 0 && ost_d[r])
+                nt = ost_move(nt, ost_d[r], tone, on, &tj);
             int heard = (on[ti] || own) && (q->oct >= 0 || nt * 100.0f >= PAD_SUB_LO);
 #ifdef PV_ONLY_K                                 /* (a test: only these sections, a bit each: 1 celli, 2 and 4 violas,
                                                  * 8 violins, 16 their octave, 32 basses) */
@@ -2601,7 +2647,7 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
                               glide, i ? pk->scoop : 0.0f, q->body);
                 pv.v[v0 + n].cut &= 24u;              /* (a change's turn kept) */
                 pv.v[v0 + n].od = 100.0f * (q->copies > 1 ? o * det * dx : det);
-                pv.v[v0 + n].jt = jc[ti];
+                pv.v[v0 + n].jt = jc[tj];
             }
         }
     }
@@ -2703,7 +2749,10 @@ static void pvd_flush(void)
 }
 static void pad_chord_set_at(float glide, float g, int mc)   /* the setup, now or at the job's start */
 {
+    int r;
     pvd_flush();
+    for (r = 0; r < 4; r++)
+        ost_d[r] = ost_w[r];
     pvd_on = 1;
     pvd_gl = glide;
     pvd_g = g;
@@ -2716,10 +2765,23 @@ static void pad_chord_set_at(float glide, float g, int mc)   /* the setup, now o
 
 /* as Snap says: a wash or legato glides the sounding voices to the new notes (over the drones' time); a pad's change
  * brings them in on the other half over its attack while the old release over its own (snap_att, snap_brel) */
+static void ost_start(void)                      /* a chord in: the figure from its start (but on a MIDI clock's count) */
+{
+    const int f = ar.on && ar.pat >= DR_ARP_NPAT ? ar.pat - DR_ARP_NPAT : -1;
+    int r;
+    if (f < 0)
+        return;
+    if (dr_ext_spb <= 0.0f)
+        ost_step = 0, ost_ph = 0.0f;
+    for (r = 0; r < 4; r++)
+        ost_w[r] = OST_FIG[f][ost_step % OST_LEN[f]][r];
+}
 static void pad_chord(int on, int snap)          /* a chord in or let go */
 {
     const int in = on && par[P_THICK] > 0 && fade_target > 0.0f;
     pvu.out = 0;                                 /* (the unison's players back on the chord's note) */
+    if (in)
+        ost_start();
     if (in && padc_on && snap < DR_SNAP_PAD) {
         /* (Bowed: each player takes its note at its own bow's turn; a wash glides there, a quarter of the drones'
          * time, up to 1 s; legato goes straight to it) */
@@ -3006,7 +3068,7 @@ static void drain(void)
             else if (a == 1)
                 ar.div = (uint8_t)(b < 0 ? 0 : b >= DR_ARP_NDIV ? DR_ARP_NDIV - 1 : b);
             else if (a == 2)
-                ar.pat = (uint8_t)(b < 0 ? 0 : b >= DR_ARP_NPAT ? DR_ARP_NPAT - 1 : b);
+                ar.pat = (uint8_t)(b < 0 ? 0 : b >= DR_ARP_NSEL ? DR_ARP_NSEL - 1 : b);
             else if (a == 3)
                 ar.len = (uint8_t)(b < 0 ? 0 : b > 100 ? 100 : b);
             else if (a == 4)
@@ -6113,8 +6175,8 @@ static void arp_follow(void)                     /* the arp's tones and its beat
                                                      * register) */
     float t[4], x;
     int on[4], i, k, n = 0;
-    ar.play = (uint8_t)(ar.on && ch_on && !cr.rest);
-    ar.rest = (uint8_t)(ar.on && ch_on && cr.rest);
+    ar.play = (uint8_t)(ar.on && ch_on && !cr.rest && ar.pat < DR_ARP_NPAT);   /* (a pad's figure: the arp silent) */
+    ar.rest = (uint8_t)(ar.on && ch_on && cr.rest && ar.pat < DR_ARP_NPAT);
     ar.wave = ar.wv >= 0 ? (uint8_t)ar.wv : AR_WAVE[pad_kind];
     t[0] = (float)chs_main[0] * 0.01f;
     t[1] = (float)(chs_main[0] + chs_iv[0]) * 0.01f;
@@ -6156,9 +6218,48 @@ static void arp_follow(void)                     /* the arp's tones and its beat
     }
 }
 
+static void ost_follow(void)                     /* the pad's figure: a step on the arp's clock, its moves a legato change */
+{
+    const int f = ar.on && ar.pat >= DR_ARP_NPAT && ch_on && !cr.rest && padc_on ? ar.pat - DR_ARP_NPAT : -1;
+    int r, ch = 0;
+    if (f < 0) {
+        if (!ost_on)
+            return;
+        ost_on = 0;                              /* (off: back to the chord's notes) */
+        for (r = 0; r < 4; r++)
+            ost_w[r] = 0;
+    } else {
+        if (dr_ext_spb > 0.0f) {                 /* a MIDI clock: its count's steps */
+            const float b = ext_beats() * (float)AR_DIV[ar.div], x = b - fm_floorf(b);
+            if (!ost_on)
+                ost_step = (uint32_t)b;
+            else if (x < ost_ph - 0.5f)
+                ost_step++;
+            ost_ph = x;
+        } else {
+            ost_ph += ar.inc * (float)pad_k;
+            if (ost_on && ost_ph >= 1.0f)
+                ost_step++;
+            ost_ph -= fm_floorf(ost_ph);
+        }
+        ost_on = 1;
+        for (r = 0; r < 4; r++)
+            ost_w[r] = OST_FIG[f][ost_step % OST_LEN[f]][r];
+    }
+    for (r = 0; r < 4; r++)
+        ch |= ost_w[r] != ost_d[r];
+    if (!ch || !padc_on)
+        return;
+    if (pvd_on)                                  /* (a change's setup still to run: it takes the step with it) */
+        for (r = 0; r < 4; r++)
+            ost_d[r] = ost_w[r];
+    else
+        pad_chord_set_at(OST_GL * pad_tf(P_PAD_GLIDE), 0.0f, 0);
+}
 static void pad_follow(void)
 {
     arp_follow();
+    ost_follow();
     if (bwt_dirty) {                             /* (the Bowed table changed: its bodies made again; the job is idle) */
         bwt_dirty = 0;
         pvs_x = -1.0f;
