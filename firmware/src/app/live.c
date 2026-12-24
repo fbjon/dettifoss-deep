@@ -1310,6 +1310,18 @@ static const char *const ARP_KIND_NAME[DR_ARP_NKIND] = {   /* (with " 2 OCT" or 
     "UP", "DOWN", "UP-DOWN", "UP-DOWN+", "RANDOM", "WALK", "THIRDS UP", "THIRDS DN", "THIRDS UD", "THIRDS DU",
     "CASCADE", "CASC. UP", "CASC. U-D", "ALBERTI", "CONVERGE", "DIVERGE", "TOP PEDAL", "LOW PEDAL", "CHORD"};
 static const char *const ARP_OCT_NAME[DR_ARP_NOCT] = {"", " 2 OCT", " 2 LOW"};
+static const char *const OST_NAME[DR_OST_N] = {"PAD ROCK", "PAD ROCK LIGHT", "PAD TRIPLETS", "PAD TURNS", "PAD NEIGHBOUR"};
+static void arp_pat_name(char *q, int p)       /* a Pattern's name: the arp's, or the pad's figure */
+{
+    if (p >= DR_ARP_NPAT) {
+        scopy(q, OST_NAME[(p - DR_ARP_NPAT) % DR_OST_N]);
+        return;
+    }
+    scopy(q, ARP_KIND_NAME[p / DR_ARP_NOCT]);
+    while (*q)
+        q++;
+    scopy(q, ARP_OCT_NAME[p % DR_ARP_NOCT]);
+}
 static void live_arp(void)                     /* ARP tapped on the page: the arp on / off */
 {
     lv.arp ^= 1u;
@@ -1348,13 +1360,10 @@ static void live_arp_knob(int i, int32_t e)    /* ARP held, a knob: Tempo, Divis
         break;
     case 2:
         v = (int)lv.apat + (e > 0 ? 1 : -1);
-        lv.apat = (uint8_t)(v < 0 ? 0 : v >= DR_ARP_NPAT ? DR_ARP_NPAT - 1 : v);
+        lv.apat = (uint8_t)(v < 0 ? 0 : v >= DR_ARP_NSEL ? DR_ARP_NSEL - 1 : v);
         dr_arp_set(2, lv.apat);
         scopy(ui.glab[0], "ARP PATTERN");
-        scopy(q, ARP_KIND_NAME[lv.apat / DR_ARP_NOCT]);
-        while (*q)
-            q++;
-        scopy(q, ARP_OCT_NAME[lv.apat % DR_ARP_NOCT]);
+        arp_pat_name(q, lv.apat);
         break;
     default:
         v = (int)lv.alen + (int)e * 2;
@@ -1554,6 +1563,7 @@ static const char *const ARP_PAT_CARD[DR_ARP_NKIND] = {
     "Up", "Down", "Up-dn", "Up-dn+", "Rand", "Walk", "3rds up", "3rds dn", "3rds ud", "3rds du", "Casc", "Casc up",
     "Casc u-d", "Alberti", "Conv", "Diverge", "Top", "Low", "Chord"};
 static const char *const ARP_OCT_CARD[DR_ARP_NOCT] = {"1 octave", "2 octaves", "2, lower"};
+static const char *const OST_CARD[DR_OST_N] = {"Rock", "Rock lt", "Triplets", "Turns", "Neighbr"};
 static const char *lv_top_name(void)           /* the top note's place in the chord: "3rd on top" */
 {
     static const char *const ON[12] = {"root on top", "b9 on top", "9th on top", "b3 on top", "3rd on top",
@@ -1615,8 +1625,13 @@ static void lk_live_card(int i, int32_t x, int32_t cx, int on)
         break;
     case KP_ARP * 4 + 1: scopy(t, ARP_DIV_NAME[lv.adiv]); break;
     case KP_ARP * 4 + 2:
-        scopy(t, ARP_PAT_CARD[lv.apat / DR_ARP_NOCT]);
-        sub = ARP_OCT_CARD[lv.apat % DR_ARP_NOCT];
+        if (lv.apat >= DR_ARP_NPAT) {          /* (the pad's figure) */
+            scopy(t, OST_CARD[(lv.apat - DR_ARP_NPAT) % DR_OST_N]);
+            sub = "the pad";
+        } else {
+            scopy(t, ARP_PAT_CARD[lv.apat / DR_ARP_NOCT]);
+            sub = ARP_OCT_CARD[lv.apat % DR_ARP_NOCT];
+        }
         break;
     case KP_ARP * 4 + 3:
         itoa_u(lv.alen, t);
@@ -1758,7 +1773,7 @@ static void live_apply(void)                   /* the settings as the project ha
     lv.loct = (int8_t)(proj.pl.loct < -1 ? -1 : proj.pl.loct > 1 ? 1 : proj.pl.loct);
     lv.abpm = proj.pl.abpm < DR_ARP_BPM_MIN ? DR_ARP_BPM_MIN : proj.pl.abpm > DR_ARP_BPM_MAX ? DR_ARP_BPM_MAX : proj.pl.abpm;
     lv.adiv = proj.pl.adiv < DR_ARP_NDIV ? proj.pl.adiv : 1u;
-    lv.apat = proj.pl.apat < DR_ARP_NPAT ? proj.pl.apat : 0u;
+    lv.apat = proj.pl.apat < DR_ARP_NSEL ? proj.pl.apat : 0u;
     lv.alen = proj.pl.alen > 100 ? 100 : proj.pl.alen;
     dr_arp_set(0, lv.abpm);
     dr_arp_set(1, lv.adiv);
