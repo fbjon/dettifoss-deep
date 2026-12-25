@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the arp on the starting sound over a chord, then stopped (PLAY: the
+# arp stops with the drones and the pad) and started again. Not a test of its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+tap ARP
+tapkey 0
+wait 3000
+wav arp-stop.wav
+wait 2000
+tap PLAY
+wait 6000
+tap PLAY
+wait 3000
+wavstop
