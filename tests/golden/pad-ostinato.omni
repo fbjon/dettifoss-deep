@@ -2,8 +2,9 @@
 # the same-samples check (tools/same_samples.py): the pad's figure (an ostinato, EDIT · PAD's Figure and Division at the
 # arp's Tempo, 90 BPM) on the starting sound (Bowed) over the progression's steps at Snap 50, Thickness 100: Rock,
 # Rock light, Turns and Neighbour a step a beat (1/4), Triplets on 1/8T; Rock with the arp playing too (its own 1/8);
-# then Triplets and Rock on the saws, Triplets on Strings; then the figure off (the chord's notes again); then a shot
-# of EDIT · PAD. Not a test of its own.
+# then Triplets and Rock on the saws, Triplets on Strings; then the figure off (the chord's notes again); Triplets
+# through Height's clicks and a change (the figure keeps its place); stopped and started (the chord back); then a
+# shot of EDIT · PAD. Not a test of its own.
 notips
 tap PLAY
 wait 1500
@@ -104,6 +105,29 @@ wav ost-off.wav
 tapkey 0
 wait 2000
 setting 128 0
+wait 2500
+wavstop
+setting 128 3
+setting 129 2
+wait 300
+wav ost-height.wav
+tapkey 0
+wait 1500
+kpage 1
+turn K2 1
+wait 1300
+turn K2 1
+wait 1300
+turn K2 -1
+wait 1300
+kpage 0
+tapkey 0
+wait 1500
+wavstop
+wav ost-stop-start.wav
+tap PLAY
+wait 1500
+tap PLAY
 wait 2500
 wavstop
 setting 128 3

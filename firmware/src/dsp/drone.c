@@ -2493,27 +2493,26 @@ static int8_t ost_w[4], ost_d[4];
 static uint8_t ost_on;
 static uint32_t ost_step;
 static float ost_ph;
-/* a note x moved d of the chord's tones (in any octave) up or down; *j the tone it lands on. The neighbour's: a
- * whole step, a half where the whole would be a tritone over the bass */
-static float ost_move(float x, int d, const float *tone, const int *on, int *j)
+/* a note x moved d of the chord's tones (ct, n of them, in any octave: each pitch class the pad plays once) up or
+ * down; *j the tone it lands on. The neighbour's: a whole step, a half where the whole would be a tritone over the
+ * bass (b) */
+static float ost_move(float x, int d, const float *ct, int n, float b, int *j)
 {
     if (d == OST_NB || d == -OST_NB) {
         const float s = d > 0 ? 2.0f : -2.0f;
-        const int iv = (((int)fm_floorf(x + s - tone[0] + 0.5f)) % 12 + 12) % 12;
+        const int iv = (((int)fm_floorf(x + s - b + 0.5f)) % 12 + 12) % 12;
         return x + (iv == 6 ? 0.5f * s : s);
     }
     for (; d; d += d > 0 ? -1 : 1) {
-        float b = d > 0 ? 1e9f : -1e9f;
+        float y = d > 0 ? 1e9f : -1e9f;
         int a;
-        for (a = 0; a < 4; a++) {
-            if (!on[a])
-                continue;
-            const float c = d > 0 ? tone[a] + 12.0f * (fm_floorf((x + 0.5f - tone[a]) * (1.0f / 12.0f)) + 1.0f)
-                                  : tone[a] - 12.0f * (fm_floorf((tone[a] - x + 0.5f) * (1.0f / 12.0f)) + 1.0f);
-            if (d > 0 ? c < b : c > b)
-                b = c, *j = a;
+        for (a = 0; a < n; a++) {
+            const float c = d > 0 ? ct[a] + 12.0f * (fm_floorf((x + 0.5f - ct[a]) * (1.0f / 12.0f)) + 1.0f)
+                                  : ct[a] - 12.0f * (fm_floorf((ct[a] - x + 0.5f) * (1.0f / 12.0f)) + 1.0f);
+            if (d > 0 ? c < y : c > y)
+                y = c, *j = a;
         }
-        x = b;
+        x = y;
     }
     return x;
 }
@@ -2582,6 +2581,27 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
                     jc[b] = jc[a];
             }
     }
+    float ct[4 + DR_PAD_NSEC];                   /* (a figure's) the chord's tones: the drones', and Bowed's sections'
+                                                 * own notes (Height's Pairs: a tone only they play) */
+    int cj[4 + DR_PAD_NSEC], nct = 0;            /* ... each one's tone (for its tuning), or -1 */
+    if (ost_d[0] | ost_d[1] | ost_d[2] | ost_d[3]) {
+        for (i = 0; i < 4 + DR_PAD_NSEC; i++) {
+            const int own = i >= 4 && pk->force > 0.0f && chs_sec[i - 4];
+            const float x = i < 4 ? tone[i] : (float)chs_sec[i - 4] * 0.01f;
+            int a;
+            if (i < 4 ? !on[i] : !own)
+                continue;
+            for (a = 0; a < nct; a++) {
+                const float dd = x - ct[a] - 12.0f * fm_floorf((x - ct[a]) * (1.0f / 12.0f) + 0.5f);
+                if (dd > -0.5f && dd < 0.5f)
+                    break;
+            }
+            if (a == nct) {
+                ct[nct] = x;
+                cj[nct++] = i < 4 ? i : -1;
+            }
+        }
+    }
     for (k = 0; k < pk->n; k++) {
         const padsec_t *q = &pk->sec[k];
         const float det = q->d0 + q->dd * t;
@@ -2597,8 +2617,11 @@ static void pad_chord_set(float glide, int thick)   /* the sounding half's notes
             const int r = q->tones == 8 && q->oct == 1 ? 3 : i - 1;   /* (its move in a figure: by tone, or the octave's) */
             int tj = ti;
             float nt = own ? (float)chs_sec[k] * 0.01f : tone[ti] + (float)(12 * q->oct);
-            if (r >= 0 && ost_d[r])
-                nt = ost_move(nt, ost_d[r], tone, on, &tj);
+            if (r >= 0 && ost_d[r] && nct) {
+                int a = -1;
+                nt = ost_move(nt, ost_d[r], ct, nct, tone[0], &a);
+                tj = a >= 0 && cj[a] >= 0 ? cj[a] : ti;
+            }
             int heard = (on[ti] || own) && (q->oct >= 0 || nt * 100.0f >= PAD_SUB_LO);
 #ifdef PV_ONLY_K                                 /* (a test: only these sections, a bit each: 1 celli, 2 and 4 violas,
                                                  * 8 violins, 16 their octave, 32 basses) */
@@ -2759,7 +2782,7 @@ static void ost_start(void)                      /* a chord in: the figure from 
 static void pad_chord(int on, int snap)          /* a chord in or let go */
 {
     const int in = on && par[P_THICK] > 0 && fade_target > 0.0f;
-    if (in)
+    if (in && !padc_on)                          /* (afresh; a change, Height's too, keeps its place) */
         ost_start();
     if (in && padc_on && snap < DR_SNAP_PAD) {
         /* (Bowed: each player takes its note at its own bow's turn; a wash glides there, a quarter of the drones'
@@ -2944,6 +2967,8 @@ static void drain(void)
             fade_target = a ? 1.0f : 0.0f;
             if (!a && padc_on)
                 pad_chord_off(0.0f);
+            else if (a && ch_on && !cr.rest && !padc_on)   /* (started again: the pad's chord back, as it was) */
+                pad_chord(1, DR_SNAP_PAD);
             break;
         case C_DUCK:
             duck_to = a ? 0.0f : 1.0f;
