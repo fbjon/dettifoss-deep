@@ -102,6 +102,7 @@ static const dr_param_t PARAMS[DR_NPARAMS] = {
     {"Rate", 1, 80, 52}, {"Filter", -24, 24, 0},
     {"Filter", -24, 24, 0},
     {"Figure", 0, DR_OST_N, 0}, {"Division", 0, DR_ARP_NDIV - 1, 0},
+    {"Harmony", 0, DR_HARM_N, 0}, {"Timing", 0, DR_HT_N - 1, DR_HT_BEAT},
 };
 const char *const DR_REV_NAME[DR_NREV] = {"Room", "Hall", "Cathedral", "Chorus hall", "Shimmer"};
 const char *const DR_DIV_NAME[DR_NDIV] = {"32 bars", "16 bars", "8 bars", "4 bars", "2 bars", "1 bar", "1/2", "1/4"};
@@ -116,6 +117,7 @@ const char *const DR_BARS_NAME[DR_NBARS] = {"1 bar", "2 bars", "4 bars", "8 bars
 const uint8_t DR_BARS_N[DR_NBARS] = {1, 2, 4, 8, 16};
 volatile float dr_ext_spb, dr_ext_beat;
 volatile uint32_t dr_ext_seq, dr_ext_start;
+volatile float dr_beat_now;
 /* the beat now, on a MIDI clock: the UI's last count, carried on by the samples since (ext_n, advanced once a block in
  * pulse_run; on at the last tempo when the clock stops). 256 beats round (the UI's count's) */
 static uint32_t ext_seq, ext_n;
@@ -682,6 +684,12 @@ void dr_param_text(int i, int v, char *b)
     } else if (i == P_PAD_FDIV) {                /* "1/8T" */
         static const char *const DIV[DR_ARP_NDIV] = {"1/4", "1/8", "1/8T", "1/16"};
         copy_s(b, DIV[v < 0 ? 0 : v >= DR_ARP_NDIV ? DR_ARP_NDIV - 1 : v]);
+    } else if (i == P_HARM) {                    /* "Off", "Contains" */
+        static const char *const HM[DR_HARM_N + 1] = {"Off", "Clash", "Contains", "Next", "Pedal"};
+        copy_s(b, HM[v < 0 ? 0 : v > DR_HARM_N ? DR_HARM_N : v]);
+    } else if (i == P_HARM_WHEN) {               /* "Settled", "Beat" */
+        static const char *const HT[DR_HT_N] = {"Settled", "Beat", "2 beats"};
+        copy_s(b, HT[v < 0 ? 0 : v >= DR_HT_N ? DR_HT_N - 1 : v]);
     } else if (i == P_LEAD_FLFO || i == P_ARP_FLFO) {   /* "+12st" */
         if (v > 0)
             *b++ = '+';
@@ -6318,6 +6326,12 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
             mx[g] = d > -2e-4f && d < 2e-4f ? mx_t[g] : mx[g] + d * fm_minf((float)k * (1.0f / (0.05f * DR_SR)), 1.0f);
         }
         mds = (mx[MX_DRONES] - md) * (1.0f / (float)k);
+        if (dr_ext_spb > 0.0f)                   /* the beat (the harmoniser's): the clock's, or on at the Tempo */
+            dr_beat_now = ext_beats();
+        else {
+            const float b = dr_beat_now + (float)ar.bpm * (float)k * (1.0f / (60.0f * DR_SR));
+            dr_beat_now = b >= 256.0f ? b - 256.0f : b;
+        }
 #if PAD_AHEAD
         const int live = ld.gate || ld.amp > 0.0f || pv.live || pvd_on || (ar.on && ch_on) || ar.live;   /* (read before the
                                                  * hand-over: the other core writes them while it renders) */

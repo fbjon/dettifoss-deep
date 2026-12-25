@@ -191,6 +191,9 @@ enum {
     /* THE PAD'S FIGURE (PROJ_FORMAT 50): an ostinato the pad plays on the arp's Tempo, 0 off, 1.. a DR_OST_* + 1; its
      * own Division (DR_ARP_NDIV's) */
     P_PAD_FIG, P_PAD_FDIV,
+    /* THE HARMONISER (PROJ_FORMAT 51; live.c): the song's chord moved to go with the lead, 0 off, 1.. a DR_HARM_* + 1;
+     * when a lead note counts, a DR_HT_* */
+    P_HARM, P_HARM_WHEN,
     DR_NPARAMS
 };
 
@@ -371,6 +374,18 @@ enum {                                         /* the pad's own figures (an osti
     DR_OST_NEIGHBOUR,                          /* 4 a scale step up on step 2, 2 one down on 4 */
     DR_OST_N
 };
+enum {                                         /* the harmoniser's ways (P_HARM; live.c): */
+    DR_HARM_CLASH,                             /* the step's chord; a note a semitone off its tones pulls the
+                                                * nearest upper voice to it */
+    DR_HARM_CONTAINS,                          /* the key's chord holding the note that moves the voices least */
+    DR_HARM_NEXT,                              /* ... leaning to the next step's tones */
+    DR_HARM_PEDAL,                             /* ... over the key's root in the bass */
+    DR_HARM_N
+};
+enum { DR_HT_SETTLED, DR_HT_BEAT, DR_HT_2BEATS, DR_HT_N };   /* when a lead note counts (P_HARM_WHEN): once settled;
+                                                * on the beat (or two): played on it, once settled; off it, at the
+                                                * next if still held */
+extern volatile float dr_beat_now;             /* the beat now, 0 .. 256 (round): the arp's Tempo or a MIDI clock */
 void dr_arp(int on);
 void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock wins; the pad's figure's too), 1
                                                 * division, 2 pattern, 3 length;

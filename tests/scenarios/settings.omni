@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# The settings by number (ui.c's ui_setting_*, the editor's): a parameter (86 Dark) and the Live pages' (130 Snap,
-# 147 the pad's level on the Mix page) set as a knob sets them, saved with the project and read back at the start
+# The settings by number (ui.c's ui_setting_*, the editor's): a parameter (86 Dark) and the Live pages' (132 Snap,
+# 149 the pad's level on the Mix page) set as a knob sets them, saved with the project and read back at the start
 notips
 expect setting86 0
 setting 86 40
-setting 130 80
-setting 147 -10
-setting 130 500
+setting 132 80
+setting 149 -10
+setting 132 500
 expect par86 40
 expect setting86 40
 expect snap 100
-expect setting130 100
-expect setting147 -10
+expect setting132 100
+expect setting149 -10
 tap PLAY
 wait 3000
 tap PLAY
@@ -19,4 +19,4 @@ wait 8000
 reboot
 expect setting86 40
 expect snap 100
-expect setting147 -10
+expect setting149 -10

@@ -517,6 +517,8 @@ static int expect(const char *what, const char *val)
         got = lv.top;
     else if (!strncmp(what, "note", 4) && what[4] >= '0' && what[4] <= '3')
         got = lv.note[what[4] - '0'];
+    else if (!strcmp(what, "beat"))                /* the beat now (the harmoniser's), x 1000 */
+        got = (int)(dr_beat_now * 1000.0f);
     else if (!strcmp(what, "fade"))                /* the PLAY fade x 100 */
         got = (int)(dr_fade * 100.0f + 0.5f);
     else if (!strcmp(what, "view"))
