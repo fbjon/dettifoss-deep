@@ -17,7 +17,8 @@
 #define OM_TAGGED 0
 #endif
 #define PROJ_MAGIC 0x31504444u           /* "DDP1": Niagara Drift's "DRN1" saves, in the same sectors, aren't read */
-#define PROJ_FORMAT 49u                  /* 49: the parts' LFOs (48's read, those as they were);
+#define PROJ_FORMAT 50u                  /* 50: the pad's figure and its division (49's read, off);
+                                          * 49: the parts' LFOs (48's read, those as they were);
                                           * 48: the lead's attack and release, the arp's attack and pluck (47's
                                           * read, those as they were);
                                           * 47: the parts' delay and reverb sends, six values more a sound (46's

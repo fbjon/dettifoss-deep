@@ -101,6 +101,7 @@ static const dr_param_t PARAMS[DR_NPARAMS] = {
     {"Vibrato", -1, 50, -1}, {"Rate", -1, 80, -1}, {"Drift", -1, 50, -1}, {"Filter", 0, 200, 100},
     {"Rate", 1, 80, 52}, {"Filter", -24, 24, 0},
     {"Filter", -24, 24, 0},
+    {"Figure", 0, DR_OST_N, 0}, {"Division", 0, DR_ARP_NDIV - 1, 0},
 };
 const char *const DR_REV_NAME[DR_NREV] = {"Room", "Hall", "Cathedral", "Chorus hall", "Shimmer"};
 const char *const DR_DIV_NAME[DR_NDIV] = {"32 bars", "16 bars", "8 bars", "4 bars", "2 bars", "1 bar", "1/2", "1/4"};
@@ -675,6 +676,12 @@ void dr_param_text(int i, int v, char *b)
         *b++ = '.';
         *b++ = (char)('0' + v % 10);
         copy_s(b, "Hz");
+    } else if (i == P_PAD_FIG) {                 /* "Off", "Rock" */
+        static const char *const FIG[DR_OST_N + 1] = {"Off", "Rock", "Rock light", "Triplets", "Turns", "Neighbour"};
+        copy_s(b, FIG[v < 0 ? 0 : v > DR_OST_N ? DR_OST_N : v]);
+    } else if (i == P_PAD_FDIV) {                /* "1/8T" */
+        static const char *const DIV[DR_ARP_NDIV] = {"1/4", "1/8", "1/8T", "1/16"};
+        copy_s(b, DIV[v < 0 ? 0 : v >= DR_ARP_NDIV ? DR_ARP_NDIV - 1 : v]);
     } else if (i == P_LEAD_FLFO || i == P_ARP_FLFO) {   /* "+12st" */
         if (v > 0)
             *b++ = '+';
@@ -2467,9 +2474,10 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
     if (lvl > 0.0f)
         pv.live = 1;
 }
-/* THE PAD'S FIGURES (an ostinato: DR_OST_*, past the arp's patterns): on the arp's steps, the pad's upper sections a
- * chord tone (the neighbour's, a scale step) off their notes, each step a legato change (Bowed: its players' own,
- * at their bows; the others a quick glide), while the drones keep the chord. A figure's moves by tone: 2 3 4 low to
+/* THE PAD'S FIGURE (an ostinato, P_PAD_FIG: DR_OST_*): on the steps of its own Division at the arp's Tempo (or the
+ * MIDI clock), whether the arp plays or not, the pad's upper sections a chord tone (the neighbour's, a scale step)
+ * off their notes, each step a legato change (Bowed: its players' own, at their bows; the others a quick glide),
+ * while the drones keep the chord. A figure's moves by tone: 2 3 4 low to
  * high, then the octave over 4 (Strings' and Bowed's own section; elsewhere the octave goes with its tone). ost_w
  * the step's, ost_d the setup's (pad_chord_set_at takes them up with the rest, for the second core) */
 #define OST_NB 9                                 /* (a move of a scale step, not a chord tone: up, or -OST_NB down) */
@@ -2739,9 +2747,9 @@ static void pad_chord_set_at(float glide, float g, int mc)   /* the setup, now o
  * brings them in on the other half over its attack while the old release over its own (snap_att, snap_brel) */
 static void ost_start(void)                      /* a chord in: the figure from its start (but on a MIDI clock's count) */
 {
-    const int f = ar.on && ar.pat >= DR_ARP_NPAT ? ar.pat - DR_ARP_NPAT : -1;
+    const int f = par[P_PAD_FIG] - 1;
     int r;
-    if (f < 0)
+    if (f < 0 || f >= DR_OST_N)
         return;
     if (dr_ext_spb <= 0.0f)
         ost_step = 0, ost_ph = 0.0f;
@@ -3039,7 +3047,7 @@ static void drain(void)
             else if (a == 1)
                 ar.div = (uint8_t)(b < 0 ? 0 : b >= DR_ARP_NDIV ? DR_ARP_NDIV - 1 : b);
             else if (a == 2)
-                ar.pat = (uint8_t)(b < 0 ? 0 : b >= DR_ARP_NSEL ? DR_ARP_NSEL - 1 : b);
+                ar.pat = (uint8_t)(b < 0 ? 0 : b >= DR_ARP_NPAT ? DR_ARP_NPAT - 1 : b);
             else if (a == 3)
                 ar.len = (uint8_t)(b < 0 ? 0 : b > 100 ? 100 : b);
             else if (a == 4)
@@ -6100,8 +6108,8 @@ static void arp_follow(void)                     /* the arp's tones and its beat
                                                      * register) */
     float t[4], x;
     int on[4], i, k, n = 0;
-    ar.play = (uint8_t)(ar.on && ch_on && !cr.rest && ar.pat < DR_ARP_NPAT);   /* (a pad's figure: the arp silent) */
-    ar.rest = (uint8_t)(ar.on && ch_on && cr.rest && ar.pat < DR_ARP_NPAT);
+    ar.play = (uint8_t)(ar.on && ch_on && !cr.rest);
+    ar.rest = (uint8_t)(ar.on && ch_on && cr.rest);
     ar.wave = ar.wv >= 0 ? (uint8_t)ar.wv : AR_WAVE[pad_kind];
     t[0] = (float)chs_main[0] * 0.01f;
     t[1] = (float)(chs_main[0] + chs_iv[0]) * 0.01f;
@@ -6143,9 +6151,10 @@ static void arp_follow(void)                     /* the arp's tones and its beat
     }
 }
 
-static void ost_follow(void)                     /* the pad's figure: a step on the arp's clock, its moves a legato change */
+static void ost_follow(void)                     /* the pad's figure: a step on its clock, its moves a legato change */
 {
-    const int f = ar.on && ar.pat >= DR_ARP_NPAT && ch_on && !cr.rest && padc_on ? ar.pat - DR_ARP_NPAT : -1;
+    const int f = ch_on && !cr.rest && padc_on && par[P_PAD_FIG] > 0 && par[P_PAD_FIG] <= DR_OST_N ? par[P_PAD_FIG] - 1 : -1;
+    const int dv = AR_DIV[par[P_PAD_FDIV] < 0 ? 0 : par[P_PAD_FDIV] >= DR_ARP_NDIV ? DR_ARP_NDIV - 1 : par[P_PAD_FDIV]];
     int r, ch = 0;
     if (f < 0) {
         if (!ost_on)
@@ -6155,14 +6164,14 @@ static void ost_follow(void)                     /* the pad's figure: a step on 
             ost_w[r] = 0;
     } else {
         if (dr_ext_spb > 0.0f) {                 /* a MIDI clock: its count's steps */
-            const float b = ext_beats() * (float)AR_DIV[ar.div], x = b - fm_floorf(b);
+            const float b = ext_beats() * (float)dv, x = b - fm_floorf(b);
             if (!ost_on)
                 ost_step = (uint32_t)b;
             else if (x < ost_ph - 0.5f)
                 ost_step++;
             ost_ph = x;
         } else {
-            ost_ph += ar.inc * (float)pad_k;
+            ost_ph += (float)ar.bpm * (float)dv * (1.0f / (60.0f * DR_SR)) * (float)pad_k;
             if (ost_on && ost_ph >= 1.0f)
                 ost_step++;
             ost_ph -= fm_floorf(ost_ph);
