@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the lead held through a rest (F3 held) at expression +60, which
+# raises Feedback: the lead's level stays as the drones fall silent. Not a test of its own.
+notips
+tap PLAY
+wait 1500
+tap HOME
+set 87 100
+expr 60
+tapkey 0
+wait 2000
+wav lead-rest.wav
+key 14 down
+wait 2000
+key 0 down
+wait 5000
+key 0 up
+wait 2000
+key 14 up
+wait 1000
+wavstop
