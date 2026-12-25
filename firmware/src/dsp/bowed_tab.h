@@ -154,4 +154,5 @@ BW(shdn, 1.0f)               /* a slide down: the bow let go as it starts, held 
 BW(rlt, 0.22f)               /* a player letting go: the bow lifted, its sound falling (tau, s, x the pad's Release; 0: as Snap) */
 BWA(rgn, [4][3], {0.0f, 0.0f, 1.0f}, {40.0f, 52.0f, -0.6f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f})   /* each body's ninth filter (eq, eql) by its players' notes: x the third value up to the first note, full from the second (basses, celli, violins, violas; first = second: always full) */
 BW(vop, 0.1f)                /* the lowest open string's vibrato, x (only what rocking the hand gives it; nothing else can take its note) */
+BWA(csx, [4][6], {1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f})   /* each instrument's changes (violins, violas, celli, basses): the turn's bloom out of it, x; its dip, x; its lighter tone, x; slurred more often, + this share; the finger's change, x its time; a glide, x its time */
 BW(ctp, 0.7f)                /* a change's turn when quiet: its dip shallower by this x (1 - F)^2 (a light, slow bow turns almost unheard) */
