@@ -2203,6 +2203,12 @@ static float pv_each(int i, float salt)          /* a player's own share of a sp
  * change when there is one). Open strings, the semitones from the first finger to the fourth, how far up each
  * string goes (the top string further) */
 enum { PV_VLN, PV_VLA, PV_VC, PV_DB };
+static const float PV_CSX0[6] = {1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f};
+static const float *pv_csx(const pv_t *v)        /* a player's own changes (Bowed's, by its instrument; the others
+                                                  * as they were) */
+{
+    return PAD_KIND[pad_kind].force > 0.0f ? bwt.csx[v->ins & 3] : PV_CSX0;
+}
 static const int8_t PV_OPEN[4][4] = {{55, 62, 69, 76}, {48, 55, 62, 69}, {36, 43, 50, 57}, {28, 33, 38, 43}};
 static const uint8_t PV_SPAN[4] = {5, 5, 3, 2}, PV_UPLO[4] = {14, 14, 12, 9}, PV_UPTOP[4] = {20, 20, 19, 12};
 static void pv_place(pv_t *v, int n, int i)     /* a note from nothing: the string a player would take it on */
@@ -2367,7 +2373,7 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
         v->ac = note >= 64.0f && pvo_rand() < bwt.acc ? fm_clampf((pv.Ft - 0.3f) * 2.5f, 0.0f, 1.0f) : 0.0f;
         if (v->ac > 0.0f)
             v->vo = -1.2f;
-        const float gt = G > 0.0f ? fm_maxf(G - 0.6f * late, 0.06f) * (0.9f + 0.2f * pvo_rand()) * bwt.csx[v->ins & 3][5] : 0.0f;
+        const float gt = G > 0.0f ? fm_maxf(G - 0.6f * late, 0.06f) * (0.9f + 0.2f * pvo_rand()) * pv_csx(v)[5] : 0.0f;
         const float n0 = v->nt;                 /* (the note it leaves) */
         v->nt = note;
         v->ns = 0.0f;
@@ -2415,8 +2421,8 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
                        : fk == 1 || (fk == 3 && !v->xs) ? bwt.xct * (0.75f + 0.5f * pvo_rand())   /* (onto another string:
                                                  * the bow rolling over, softer) */
                        : fk == 0 ? bwt.slur_t * (0.75f + 0.5f * pvo_rand()) : bwt.slur_t * (1.0f + pvo_rand());
-        const float tfx = tf * bwt.csx[v->ins & 3][4];   /* (each instrument's own: slower low) */
-        int slurred = G > 0.0f || leap ? pvo_rand() < bwt.gsl : pvo_rand() < (quick ? bwt.slq : bwt.slur + 0.1f * pv.Ft + bwt.csx[v->ins & 3][3]);
+        const float tfx = tf * pv_csx(v)[4];   /* (each instrument's own: slower low) */
+        int slurred = G > 0.0f || leap ? pvo_rand() < bwt.gsl : pvo_rand() < (quick ? bwt.slq : bwt.slur + 0.1f * pv.Ft + pv_csx(v)[3]);
         if (lead && fol && lead->slr)           /* (the leader's bowing too) */
             slurred = lead->slr - 1;
         else if (lead && !fol)
@@ -5709,7 +5715,7 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                                          * a change's turn lighter still, and slower when
                                                          * quiet: from the key into the turn, out of it as a bloom */
                             const int ch = (v->cut & 24u) != 0;
-                            const float *cs = bwt.csx[v->ins & 3];
+                            const float *cs = pv_csx(v);
                             const float sg = ch ? (0.05f + 0.1f * (1.0f - F)) * cs[0] : 0.09f, u1 = v->ta / sg;
                             float wt;
                             if (v->cut & 8u) {
