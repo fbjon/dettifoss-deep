@@ -8,7 +8,7 @@ tap PLAY
 wait 1500
 tap HOME
 set 87 100
-set 128 1
+set 130 1
 wait 600
 expr 0
 tapkey 0
@@ -27,7 +27,7 @@ key 19 up
 wait 2500
 tapkey 0
 wait 4000
-set 128 2
+set 130 2
 key 18 down
 wait 2500
 key 18 up

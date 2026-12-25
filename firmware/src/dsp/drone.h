@@ -188,7 +188,10 @@ enum {
     P_PAD_VIB, P_PAD_VRATE, P_PAD_DRIFT, P_PAD_FLFO,
     P_LEAD_VRATE, P_LEAD_FLFO,
     P_ARP_FLFO,
-    /* THE PAD'S UNISON (PROJ_FORMAT 50), Bowed: 0 off; 1 its octave violins leave the chord to play each lead note
+    /* THE PAD'S FIGURE (PROJ_FORMAT 50): an ostinato the pad plays on the arp's Tempo, 0 off, 1.. a DR_OST_* + 1; its
+     * own Division (DR_ARP_NDIV's) */
+    P_PAD_FIG, P_PAD_FDIV,
+    /* THE PAD'S UNISON (PROJ_FORMAT 51), Bowed: 0 off; 1 its octave violins leave the chord to play each lead note
      * with the lead, and let go with it (back on the chord's note at the next chord); 2 the same, and a moment after
      * the lead lets go they come back in on the chord's note, swelling from pp */
     P_PAD_UNI,
@@ -360,10 +363,10 @@ enum {                                         /* the arp's patterns (drone.c, a
 };
 #define DR_ARP_NOCT 3                          /* over one octave, two (up), two (the first under) */
 #define DR_ARP_NPAT (DR_ARP_NKIND * DR_ARP_NOCT)   /* a pattern: kind * DR_ARP_NOCT + octaves */
-enum {                                         /* past the arp's patterns, the pad's own figures (an ostinato, drone.c
-                                                * OST_FIG): the arp silent, the pad's upper sections moving a chord tone
-                                                * on its steps, legato (on its tones: 1 the bass, 2 3 4 low to high, 5
-                                                * Strings' and Bowed's octave over 4) */
+enum {                                         /* the pad's own figures (an ostinato, P_PAD_FIG; drone.c OST_FIG):
+                                                * the pad's upper sections moving a chord tone on its steps, legato
+                                                * (on its tones: 1 the bass, 2 3 4 low to high, 5 Strings' and Bowed's
+                                                * octave over 4) */
     DR_OST_ROCK,                               /* 3 up on steps 2 and 4, 4 down on 3 (a step a beat: 1/4) */
     DR_OST_ROCK_LIGHT,                         /* 3 up every second step */
     DR_OST_TRIPLETS,                           /* 4 and 5 interlocking over six steps (1/8T): a b a b - - against
@@ -372,10 +375,9 @@ enum {                                         /* past the arp's patterns, the p
     DR_OST_NEIGHBOUR,                          /* 4 a scale step up on step 2, 2 one down on 4 */
     DR_OST_N
 };
-#define DR_ARP_NSEL (DR_ARP_NPAT + DR_OST_N)   /* the Pattern's choices: the arp's, then the pad's figures */
 void dr_arp(int on);
-void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock wins), 1 division, 2 pattern (or a pad
-                                                * figure: DR_ARP_NPAT + DR_OST_*), 3 length;
+void dr_arp_set(int what, int v);              /* 0 tempo (BPM; a MIDI clock wins; the pad's figure's too), 1
+                                                * division, 2 pattern, 3 length;
                                                 * a Preset's sound: 4 wave (DR_SINE .. DR_SQUARE, -1 the pad's kind's),
                                                 * 5 brightness (semitones on its filter, -36 .. 12), 6 register
                                                 * (semitones, -12 .. 24), 7 triad (1: the chord's fourth tone left out),

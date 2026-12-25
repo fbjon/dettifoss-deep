@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# the same-samples check (tools/same_samples.py): the pad's figures (an ostinato: ARP's Pattern past the arp's own),
-# on the starting sound (Bowed) over the progression's steps at Snap 50, Thickness 100, 90 BPM: Rock, Rock light,
-# Turns and Neighbour a step a beat (1/4), Triplets on 1/8T; then Triplets and Rock on the saws, Triplets on Strings;
-# then ARP off in a figure (the chord's notes again). Not a test of its own.
+# the same-samples check (tools/same_samples.py): the pad's figure (an ostinato, EDIT · PAD's Figure and Division at the
+# arp's Tempo, 90 BPM) on the starting sound (Bowed) over the progression's steps at Snap 50, Thickness 100: Rock,
+# Rock light, Turns and Neighbour a step a beat (1/4), Triplets on 1/8T; Rock with the arp playing too (its own 1/8);
+# then Triplets and Rock on the saws, Triplets on Strings; then the figure off (the chord's notes again); Triplets
+# through Height's clicks and a change (the figure keeps its place); stopped and started (the chord back); then a
+# shot of EDIT · PAD. Not a test of its own.
 notips
 tap PLAY
 wait 1500
@@ -11,80 +13,75 @@ kpage 1
 turn K1 50
 kpage 0
 set 87 100
-tap ARP
+setting 128 1
+setting 129 0
 wait 300
-press ARP
-turn K2 -1
-turn K3 57
-wait 300
-release ARP
-shot pad-ostinato-card.png
 wav ost-rock.wav
 tapkey 0
 wait 3000
 tapkey 0
 wait 3000
 wavstop
-press ARP
-turn K3 1
+setting 128 2
 wait 300
-release ARP
 wav ost-rock-light.wav
 tapkey 0
 wait 3000
 tapkey 0
 wait 3000
 wavstop
-press ARP
-turn K3 1
-turn K2 2
+setting 128 3
+setting 129 2
 wait 300
-release ARP
 wav ost-triplets.wav
 tapkey 0
 wait 3000
 tapkey 0
 wait 3000
 wavstop
-press ARP
-turn K3 1
-turn K2 -2
+setting 128 4
+setting 129 0
 wait 300
-release ARP
 wav ost-turns.wav
 tapkey 0
 wait 3000
 tapkey 0
 wait 3000
 wavstop
-press ARP
-turn K3 1
+setting 128 5
 wait 300
-release ARP
 wav ost-neighbour.wav
 tapkey 0
 wait 3000
 tapkey 0
 wait 3000
 wavstop
+setting 128 1
+wait 300
+tap ARP
+wait 300
+wav ost-rock-arp.wav
+tapkey 0
+wait 3000
+tapkey 0
+wait 3000
+wavstop
+tap ARP
+wait 300
 padkind 0
 wait 300
-press ARP
-turn K3 -2
-turn K2 2
+setting 128 3
+setting 129 2
 wait 300
-release ARP
 wav ost-saws-triplets.wav
 tapkey 0
 wait 3000
 tapkey 0
 wait 3000
 wavstop
-press ARP
-turn K3 -2
-turn K2 -2
+setting 128 1
+setting 129 0
 wait 300
-release ARP
 wav ost-saws-rock.wav
 tapkey 0
 wait 3000
@@ -93,11 +90,9 @@ wait 3000
 wavstop
 padkind 3
 wait 300
-press ARP
-turn K3 2
-turn K2 2
+setting 128 3
+setting 129 2
 wait 300
-release ARP
 wav ost-strings-triplets.wav
 tapkey 0
 wait 3000
@@ -109,6 +104,40 @@ wait 300
 wav ost-off.wav
 tapkey 0
 wait 2000
-tap ARP
+setting 128 0
 wait 2500
 wavstop
+setting 128 3
+setting 129 2
+wait 300
+wav ost-height.wav
+tapkey 0
+wait 1500
+kpage 1
+turn K2 1
+wait 1300
+turn K2 1
+wait 1300
+turn K2 -1
+wait 1300
+kpage 0
+tapkey 0
+wait 1500
+wavstop
+wav ost-stop-start.wav
+tap PLAY
+wait 1500
+tap PLAY
+wait 2500
+wavstop
+setting 128 3
+setting 129 2
+tap HOME
+wait 300
+tap ENV
+wait 400
+turn SELECT 2
+wait 400
+tap EDIT
+wait 400
+shot pad-figure-edit.png
