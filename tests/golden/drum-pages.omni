@@ -10,7 +10,6 @@ key 3 down
 wait 1200
 key 3 up
 wait 1800
-turn SELECT 5
 spin K1 -10
 key 3 down
 wait 1200
