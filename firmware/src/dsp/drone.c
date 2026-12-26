@@ -6550,7 +6550,9 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
                 /* ... and a trim with the knob (the resonance it rings up isn't in what it adds): 1 dB by 70, 5 at the top */
                 to *= fm_exp2f(-0.166096f * (sa <= 0.7f ? sa * (1.0f / 0.7f) : 1.0f + (sa - 0.7f) * (4.0f / 0.3f)));
                 float c0 = fb_c, dc;
-                fb_c += (to - fb_c) * fm_minf((float)k / (0.06f * DR_SR), 1.0f);
+                if (!(ch_on && cr.rest))         /* (a rest: held as it was, the drones falling silent left the lead
+                                                  * and the pad's tails turned down with what Sing still fed in) */
+                    fb_c += (to - fb_c) * fm_minf((float)k / (0.06f * DR_SR), 1.0f);
                 dc = (fb_c - c0) / (float)k;
                 if (c0 < 1.0f || fb_c < 1.0f)
                     for (j = 0; j < k; j++) {
