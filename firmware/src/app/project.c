@@ -382,13 +382,14 @@ static int in_range(const int16_t *v)
 }
 
 /* the older layouts: as now, with fewer values a sound: 44-46 112 (before the parts' sends), 47 118 (before the
- * lead's release and the arp's envelope), 48 121 (before the parts' LFOs), 49 128 (before the pad's figure). A value
- * added since takes its default */
+ * lead's release and the arp's envelope), 48 121 (before the parts' LFOs), 49 128 (before the pad's figure), 50 130
+ * (before the harmoniser). A value added since takes its default */
 #define NP46 112                               /* 41 to 46 */
 #define NP47 118                               /* 47 */
 #define NP48 121                               /* 48 */
 #define NP49 128                               /* 49 */
-_Static_assert(DR_NPARAMS >= NP49, "the values only grow");
+#define NP50 130                               /* 50 */
+_Static_assert(DR_NPARAMS >= NP50, "the values only grow");
 typedef union {
     project_t p;
     bank_t b;
@@ -403,15 +404,15 @@ _Static_assert(sizeof(ld_t) == PLAT_STORE_MAX, "ld: one object, the store's buff
 static void widen(int16_t *dst, const int16_t *src, uint32_t from)   /* an old sound: the new values' defaults */
 {
     int k;
-    const int np = from >= 50u ? DR_NPARAMS : from >= 49u ? NP49 : from >= 48u ? NP48 : from >= 47u ? NP47 : NP46;
+    const int np = from >= 51u ? DR_NPARAMS : from >= 50u ? NP50 : from >= 49u ? NP49 : from >= 48u ? NP48 : from >= 47u ? NP47 : NP46;
     for (k = 0; k < DR_NPARAMS; k++)
         dst[k] = k < np ? src[k] : dr_param_info(k)->def;
     convert(dst, from);
 }
 
-/* the layouts from 44 on: as now, np values a sound (44-46: 112, 47: 118, 48: 121, 49: 128). Where a part of a project or bank is in
+/* the layouts from 44 on: as now, np values a sound (44-46: 112, 47: 118, 48: 121, 49: 128, 50: 130). Where a part of a project or bank is in
  * one with fewer values: each array of sounds before it comes 2 * (DR_NPARAMS - np) bytes sooner a sound */
-static int ld_np(uint32_t from) { return from >= 49u ? NP49 : from >= 48u ? NP48 : from >= 47u ? NP47 : NP46; }
+static int ld_np(uint32_t from) { return from >= 50u ? NP50 : from >= 49u ? NP49 : from >= 48u ? NP48 : from >= 47u ? NP47 : NP46; }
 static const int16_t *ld_at(size_t off, int sounds_before, uint32_t from)
 {
     return (const int16_t *)(ld.raw + off - (size_t)sounds_before * 2u * (size_t)(DR_NPARAMS - ld_np(from)));
@@ -431,7 +432,7 @@ static void bank_load(int b)                   /* B (1) or C (2): from its objec
         return;
     if (ld.b.format == PROJ_FORMAT) {
         *k = ld.b;
-    } else if (ld.b.format >= 44u && ld.b.format < PROJ_FORMAT) {   /* 44-49: fewer values a sound, the live
+    } else if (ld.b.format >= 44u && ld.b.format < PROJ_FORMAT) {   /* 44-50: fewer values a sound, the live
                                                                        * macros' slots (44), the pad's envelope (45) */
         k->used = ld.b.used;
         for (i = 0; i < NSCENES; i++)
@@ -446,9 +447,9 @@ static void bank_load(int b)                   /* B (1) or C (2): from its objec
             k->used &= (uint16_t)~(1u << i);
 }
 
-/* D, E or F (j 0..2) from its object: read in 44-49 (fewer values a sound, converted) and 50 (a later
+/* D, E or F (j 0..2) from its object: read in 44-50 (fewer values a sound, converted) and 51 (a later
  * format converts it here too, as bank_load does B and C) */
-_Static_assert(PROJ_FORMAT == 50, "bankx_load reads D-F only in formats 44 to 50: add their conversion (as bank_load "
+_Static_assert(PROJ_FORMAT == 51, "bankx_load reads D-F only in formats 44 to 51: add their conversion (as bank_load "
                                   "does B and C) before raising PROJ_FORMAT, or everyone's D, E and F are dropped");
 static void bankx_load(int j)
 {
@@ -463,7 +464,7 @@ static void bankx_load(int j)
         return;
     if (f == PROJ_FORMAT) {
         *k = ld.x;
-    } else {                                   /* 44-49: fewer values a sound; 44 the macros' slots, 45 the pad's
+    } else {                                   /* 44-50: fewer values a sound; 44 the macros' slots, 45 the pad's
                                                 * envelope */
         k->used = ld.x.used;
         for (i = 0; i < NPLAY; i++)
@@ -496,7 +497,7 @@ static int proj_load(void)
     }
     if (from == PROJ_FORMAT) {
         proj = ld.p;
-    } else {                                   /* 44-49: fewer values a sound, the live macros' slots (44), the pad's
+    } else {                                   /* 44-50: fewer values a sound, the live macros' slots (44), the pad's
                                                 * envelope (45) */
         const size_t f0 = offsetof(project_t, leds), f1 = offsetof(project_t, scene);   /* (leds .. scene_used) */
         memset(&proj, 0, sizeof proj);

@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The harmoniser (EDIT · LEAD: Harmony 130, Timing 131) on the demo song (C Am Fm Gm7 Cm7, C the key), its notes
+# (0 the bass, 1 .. 3 the upper ones as sent) once a lead note has settled (Timing 0). Contains: a note in the chord
+# leaves it; A4 over C moves to Am7, the voices nearest. Clash: B4 over C (a semitone under its root) pulls one voice
+# to B, F4 (a semitone over E) to F; G4 brings the step's voicing back. Pedal: the steps over C in the bass. Then on
+# the beat (Timing 1, 120 BPM on the clock): a note off the beat moves nothing until the beat comes, and only if held
+notips
+tap PLAY
+wait 1500
+tap HOME
+setting 130 2
+setting 131 0
+tapkey 0
+wait 1000
+expect note0 48
+expect note1 67
+expect note2 64
+expect note3 72
+key 14 down
+wait 300
+expect note0 48
+expect note3 72
+key 14 up
+key 16 down
+wait 300
+expect note0 45
+expect note1 67
+expect note2 64
+expect note3 60
+key 16 up
+setting 130 1
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+tapkey 0
+wait 1000
+expect note0 48
+expect note1 67
+expect note2 64
+expect note3 72
+key 18 down
+wait 300
+expect note1 67
+expect note2 64
+expect note3 71
+key 18 up
+key 12 down
+wait 300
+expect note1 67
+expect note2 65
+expect note3 72
+key 12 up
+key 14 down
+wait 300
+expect note1 67
+expect note2 64
+expect note3 72
+key 14 up
+setting 130 4
+tapkey 0
+wait 1000
+expect note0 48
+tapkey 0
+wait 1000
+expect note0 48
+setting 130 2
+setting 131 1
+clock 120
+wait 4000
+tapkey 0
+tapkey 0
+tapkey 0
+wait 1000
+expect beat 10530
+wait 50
+key 16 down
+wait 100
+key 16 up
+wait 300
+expect note0 48
+key 16 down
+wait 200
+expect note0 48
+wait 150
+expect note0 45
+key 16 up

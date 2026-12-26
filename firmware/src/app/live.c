@@ -617,6 +617,247 @@ static void pg_voicing(int g)                  /* step g's Height and Spread to 
     lv.height = (int8_t)(st->h - 12 * lv.oct);
     lv.spread = (int8_t)(st->s < 0 ? 0 : st->s > LV_S_HI ? LV_S_HI : st->s);
 }
+/* THE HARMONISER (EDIT · LEAD: Harmony, Timing; P_HARM, P_HARM_WHEN): while the song plays, the chord moved to go
+ * with the lead's note, a legato change. Its chords are the key's (the section's first step's root its tonic): the
+ * tonic's major and minor chords and their neighbours', 22 of them, as below
+ *   Clash     the step's chord as played; a note a semitone off one of its tones pulls the nearest upper voice to it,
+ *             and a note of the chord (or one further off) brings the step's voicing back
+ *   Contains  the note in the chord already: it stays. Else the key's chord holding it that moves the voices least
+ *             (each semitone 10, the bass's too; a chord of four 8 more; the chord sounding 30 less)
+ *   Next      ... each tone it shares with the next step's chord 20 less
+ *   Pedal     ... the bass on the tonic, no chord with the tonic's flat second, nor its tritone but over its second
+ * A note counts once it has settled (the newest held, no key pressed for HZ_SETTLE_MS) and, on the beat or two (the
+ * arp's Tempo, or a MIDI clock), if it was played on one (within HZ_ON_MS after, HZ_EARLY_MS before); one played off
+ * it counts at the next if still held, an eighth at least, so passing notes and mishit keys move nothing. A step
+ * stepped to: its own chord, the held note counted again over it */
+#define HZ_SETTLE_MS 80u
+#define HZ_ON_MS 120.0f
+#define HZ_EARLY_MS 40.0f
+static const struct { uint8_t r; uint16_t m; } HZ_LIB[] = {   /* over the tonic: its root, its tones over it */
+    {0, 0x091}, {0, 0x089}, {0, 0x489}, {0, 0x891}, {2, 0x089}, {2, 0x489}, {3, 0x091}, {3, 0x891}, {4, 0x089},
+    {5, 0x091}, {5, 0x089}, {5, 0x891}, {7, 0x091}, {7, 0x089}, {7, 0x489}, {7, 0x4A1}, {8, 0x091}, {8, 0x891},
+    {9, 0x089}, {9, 0x489}, {10, 0x091}, {10, 0x891}};
+#define HZ_NLIB ((int)(sizeof HZ_LIB / sizeof HZ_LIB[0]))
+static struct {
+    uint32_t down;                             /* the last key pressed: when */
+    uint32_t since;                            /* the note counted next: when it came */
+    float b0, bl;                              /* ... the beat then; the beat at the last look */
+    int8_t note;                               /* ... the note (MIDI), 0 none */
+    uint8_t done;                              /* ... counted */
+    int16_t base[4];                           /* the step's own notes, as lv.note */
+} hz;
+static int hz_has(uint16_t m, int r, int pc) { return m >> ((pc - r + 24) % 12) & 1u; }
+static int hz_tonic(void)                      /* the key: the section's first step's root (a pitch class) */
+{
+    return sec0(lv.sec) < song.n ? ST[sec0(lv.sec)].r : lv.cr;
+}
+static int hz_bass(int pc)                     /* pc's note in the bass's octave (E2 .. E3 and the register) */
+{
+    const int lb = 40 + 12 * lv.oct;
+    int b = lv_near(pc, lv.note[0]);
+    while (b < lb)
+        b += 12;
+    while (b > lb + 12)
+        b -= 12;
+    return b;
+}
+static void hz_step(void)                      /* a step loaded: its notes Clash's, the held note to count again;
+                                                * Pedal: over the tonic */
+{
+    int i;
+    if (pg_play() && proj.par[P_HARM] - 1 == DR_HARM_PEDAL && lv.pbass < 0) {
+        const int b = hz_bass(hz_tonic());
+        if (b != lv.note[0]) {
+            lv.note[0] = (int16_t)b;
+            for (i = 1; i < 4; i++)
+                while (lv.note[i] <= b)
+                    lv.note[i] = (int16_t)(lv.note[i] + 12);
+            lv_qr_name(lv.cr, b % 12, (uint16_t)(lv_rot(lv.cm, 12 - lv.cr) | 1u << lv.cr));
+            dr_chord(0, lv.note[0] * 100, (lv.note[1] - lv.note[0]) * 100, 1);
+            dr_chord(1, lv.note[2] * 100, (lv.note[3] - lv.note[2]) * 100, 1);
+        }
+    }
+    for (i = 0; i < 4; i++)
+        hz.base[i] = lv.note[i];
+    hz.done = 0;
+}
+static int hz_fold(int note, int x)            /* note's pitch class nearest x */
+{
+    return lv_near(note % 12, x);
+}
+static void hz_sort(int *v)
+{
+    int i, j, t;
+    for (i = 1; i < 3; i++)
+        for (j = i; j > 0 && v[j] < v[j - 1]; j--) {
+            t = v[j];
+            v[j] = v[j - 1];
+            v[j - 1] = t;
+        }
+}
+static int hz_voice(uint16_t m, int r, const int *was, int lo, int hi, int *v)   /* the upper three of m (over r)
+                                                * in lo .. hi nearest was (low to high), into v: its cost, -1 none */
+{
+    int c[24], n = 0, i, j, k, best = -1, x, third = -1, sev = -1, cnt = 0;
+    for (i = 1; i < 12; i++)
+        if (m >> i & 1u) {
+            cnt++;
+            if (i == 3 || i == 4 || i == 5)
+                third = i;
+            if (i == 10 || i == 11)
+                sev = i;
+        }
+    for (x = lo; x <= hi && n < 24; x++)
+        if (hz_has(m, r, x % 12))
+            c[n++] = x;
+    for (i = 0; i < n; i++)
+        for (j = i + 1; j < n; j++)
+            for (k = j + 1; k < n; k++) {
+                const int a = c[i], b = c[j], d = c[k];
+                int e, f, cost;
+                if (b - a > 12 || d - b > 12 || d - a < 5)
+                    continue;
+                e = 1 << lv_rel(a, r) | 1 << lv_rel(b, r) | 1 << lv_rel(d, r);
+                if ((third >= 0 && !(e >> third & 1)) || (cnt >= 3 && sev >= 0 && !(e >> sev & 1)))
+                    continue;           /* (its third or fourth kept, a chord of four its seventh) */
+                f = (e & 1) + (e >> 1 & 1) + (e >> 2 & 1) + (e >> 3 & 1) + (e >> 4 & 1) + (e >> 5 & 1) + (e >> 6 & 1) +
+                    (e >> 7 & 1) + (e >> 8 & 1) + (e >> 9 & 1) + (e >> 10 & 1) + (e >> 11 & 1);
+                cost = 10 * (lv_dist(a, was[0]) + lv_dist(b, was[1]) + lv_dist(d, was[2])) + (f < 3 ? 5 : 0);
+                if (best < 0 || cost < best) {
+                    best = cost;
+                    v[0] = a;
+                    v[1] = b;
+                    v[2] = d;
+                }
+            }
+    return best;
+}
+static void hz_send(int b, const int *v, uint16_t m, int r)   /* bass b, upper v (low to high): the chord, legato */
+{
+    const int old[3] = {lv.note[2], lv.note[1], lv.note[3]};
+    if (lv.vx == 2)
+        lv_secs(0);
+    lv.vx = 0;
+    lv_rank(old, v);                           /* (by rank, a note staying in its place) */
+    lv.note[0] = (int16_t)b;
+    lv.note[1] = lv.vu[1];
+    lv.note[2] = lv.vu[0];
+    lv.note[3] = lv.vu[2];
+    if (m != lv.cm || r != lv.cr) {
+        lv.cm = m;
+        lv.cr = (uint8_t)r;
+        lv_qr_name(r, b % 12, (uint16_t)(lv_rot(m, 12 - r) | 1u << r));
+    }
+    lv.top = (int8_t)v[2];
+    dr_chord(0, lv.note[0] * 100, (lv.note[1] - lv.note[0]) * 100, 1);
+    dr_chord(1, lv.note[2] * 100, (lv.note[3] - lv.note[2]) * 100, 1);
+    dr_chord_go(1, lv.snap < DR_SNAP_LEGATO ? lv.snap : DR_SNAP_LEGATO);
+}
+static int pg_pos(int dir);
+static void hz_count(int way, int note)        /* the lead's note counted: the chord as the way says */
+{
+    const int pc = note % 12, h = lv.height + 12 * lv.oct;
+    int was[3] = {lv.note[1], lv.note[2], lv.note[3]}, v[3], i, best = -1, bb = 0, bv[3] = {0, 0, 0};
+    int hi = note - 2, lo = h - 20, t, nx = -1;
+    uint16_t bm = 0, nm = 0;
+    uint8_t br = 0, nr = 0;
+    hz_sort(was);
+    if (way == DR_HARM_CLASH) {                /* the step's chord, one voice pulled to a clashing note */
+        const int sr = pg_at >= 0 ? ST[pg_at].r : lv.cr;
+        const uint16_t sm = pg_at >= 0 ? ST[pg_at].m : lv.cm;
+        int u[3] = {hz.base[1], hz.base[2], hz.base[3]}, k = 0, d, near = 0;
+        hz_sort(u);
+        for (i = 0; i < 12; i++)
+            if (sm >> i & 1u && ((sr + i - pc + 25) % 12 == 0 || (sr + i - pc + 23) % 12 == 0))
+                near = 1;
+        if (!hz_has(sm, sr, pc) && near) {
+            for (i = 1, d = lv_dist(hz_fold(note, u[0]), u[0]); i < 3; i++)
+                if (lv_dist(hz_fold(note, u[i]), u[i]) < d) {
+                    d = lv_dist(hz_fold(note, u[i]), u[i]);
+                    k = i;
+                }
+            u[k] = hz_fold(note, u[k]);
+            hz_sort(u);
+        }
+        if (u[0] == was[0] && u[1] == was[1] && u[2] == was[2] && hz.base[0] == lv.note[0])
+            return;
+        hz_send(hz.base[0], u, sm, sr);
+        return;
+    }
+    if (hz_has(lv.cm, lv.cr, pc))              /* the note in the chord: it stays */
+        return;
+    t = hz_tonic();
+    if (way == DR_HARM_NEXT && (nx = pg_pos(1)) >= 0) {
+        const pg_step_t *st = &ST[sec0((nx >> 8) & 15) + (nx & 255)];
+        nm = st->m;
+        nr = st->r;
+    }
+    hi = hi < h - 10 ? h - 10 : hi > h ? h : hi;
+    if (lo <= lv.note[0])
+        lo = lv.note[0] + 1;
+    for (i = 0; i < HZ_NLIB; i++) {
+        const int r = (t + HZ_LIB[i].r) % 12;
+        const uint16_t m = HZ_LIB[i].m;
+        int b, c, k;
+        if (!hz_has(m, r, pc))
+            continue;
+        if (way == DR_HARM_PEDAL) {
+            if (hz_has(m, r, t + 1) || (hz_has(m, r, t + 6) && HZ_LIB[i].r != 2))
+                continue;
+            b = hz_bass(t);
+        } else
+            b = hz_bass(r);
+        if ((c = hz_voice(m, r, was, b + 1 > lo ? b + 1 : lo, hi > lo + 12 ? hi : lo + 12, v)) < 0)
+            continue;
+        c += (way == DR_HARM_PEDAL ? 0 : 10 * lv_dist(b, lv.note[0])) + (HZ_LIB[i].m >> 10 ? 8 : 0) -
+             (m == lv.cm && r == lv.cr ? 30 : 0);
+        if (nx >= 0)
+            for (k = 0; k < 12; k++)
+                c -= hz_has(m, r, k) && hz_has(nm, nr, k) ? 20 : 0;
+        if (best < 0 || c < best) {
+            best = c;
+            bb = b;
+            bm = m;
+            br = (uint8_t)r;
+            bv[0] = v[0];
+            bv[1] = v[1];
+            bv[2] = v[2];
+        }
+    }
+    if (best >= 0)
+        hz_send(bb, bv, bm, br);
+}
+static void hz_run(void)                       /* each frame, the song played: a lead note to count */
+{
+    const int way = proj.par[P_HARM] - 1, when = proj.par[P_HARM_WHEN];
+    const uint32_t now = plat_ms();
+    const float b = dr_beat_now, g = when == DR_HT_2BEATS ? 2.0f : 1.0f;
+    const float ms = dr_ext_spb > 0.0f ? dr_ext_spb * (1000.0f / DR_SR) : 60000.0f / (float)lv.abpm;   /* a beat */
+    int ok;
+    if (!lv.nlead) {
+        hz.note = 0;
+        hz.bl = b;
+        return;
+    }
+    if (lv.lnote != hz.note) {                 /* the newest held: a note to count */
+        hz.note = lv.lnote;
+        hz.since = now;
+        hz.b0 = b;
+        hz.done = 0;
+    }
+    ok = !hz.done && way >= 0 && way < DR_HARM_N && lv.root >= 0 && !lv.rest && now - hz.down >= HZ_SETTLE_MS;
+    if (ok && when != DR_HT_SETTLED) {
+        const float x = (hz.b0 - (float)(int)(hz.b0 / g) * g) * ms;   /* (how far after its beat it came, ms) */
+        const int on = x < HZ_ON_MS || x > g * ms - HZ_EARLY_MS;
+        const int cross = (int)(b / g) != (int)(hz.bl / g);
+        ok = on || (cross && (float)(now - hz.since) >= 0.5f * ms);
+    }
+    hz.bl = b;
+    if (!ok)
+        return;
+    hz.done = 1;
+    hz_count(way, hz.note);
+}
 static void pg_load(int g)                     /* step g (in ST) as the chord (its notes sent, not yet taken up) */
 {
     char t[24];
@@ -626,6 +867,7 @@ static void pg_load(int g)                     /* step g (in ST) as the chord (i
     pg_voicing(g);
     pg_at = (int16_t)g;
     lv_notes();
+    hz_step();
 }
 /* WHERE THE SONG GOES: a place as one number, ((the song's place + 1) * 16 + section) * 256 + step. With places in the
  * song, the last step of one goes on to the first of the next (an empty section skipped; from the last, round to
@@ -733,8 +975,10 @@ static void pg_lead(uint32_t keys, uint32_t ch)   /* the lead: one note, the las
             if (lv.lead[i] != k)
                 lv.lead[j++] = lv.lead[i];
         lv.nlead = (uint8_t)j;
-        if (keys >> k & 1u)
+        if (keys >> k & 1u) {
             lv.lead[lv.nlead++] = (int8_t)k;
+            hz.down = plat_ms();
+        }
     }
     if (lv.nlead) {
         lv.lnote = (int8_t)(53 + lv.lead[lv.nlead - 1] + 12 * lv.loct);
@@ -1847,6 +2091,8 @@ static void live_run(void)                     /* each frame: the lead's pressur
         }
     } else
         lv.lpress = 0;                         /* (let go, the engine's back at 0) */
+    if (pg_play())
+        hz_run();
     live_keep();
 }
 
