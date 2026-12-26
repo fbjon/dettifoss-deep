@@ -89,7 +89,7 @@ Every firmware PR body carries `tools/budget.py`'s line, so a change's cost is s
   anything borrowed gets a row in LICENSING.md, its licence checked first. No JieLi SDK files in git.
 - New parameters go at the end of the enums and bump `PROJ_FORMAT`; renumber the `.omni` scenarios when
   parameters or pages move (the top of `tests/scenarios/drone.omni` lists them).
-- `drone.c` is one compilation unit (it includes `drone_fx.c`): declare statics before first use.
+- `drone.c` is one compilation unit (it includes `drone_fx.c` and `drum.c`): declare statics before first use.
 - A sound change comes with a host render (WAV) and numbers measured on it; a screen change with a
   screenshot. Measure on and off as two renders of the same passage (the host is deterministic).
 - **A change that shouldn't change the sound or the screen passes `tools/same_samples.py`** (every fixed render

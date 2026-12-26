@@ -517,6 +517,10 @@ static int expect(const char *what, const char *val)
         got = lv.top;
     else if (!strncmp(what, "note", 4) && what[4] >= '0' && what[4] <= '3')
         got = lv.note[what[4] - '0'];
+    else if (!strcmp(what, "freeze"))              /* the song's FREEZE held; the drum's stroke if let go now (-1 not held) */
+        got = lv.frz;
+    else if (!strcmp(what, "drum"))
+        got = lv.dheld ? pg_drum_level() : -1;
     else if (!strcmp(what, "beat"))                /* the beat now (the harmoniser's), x 1000 */
         got = (int)(dr_beat_now * 1000.0f);
     else if (!strcmp(what, "fade"))                /* the PLAY fade x 100 */

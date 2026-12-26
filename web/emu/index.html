@@ -637,7 +637,7 @@ const LIVE = [   // seg: [first white key, last, caption]: brackets over the key
     key: (k) => NOTE[k % 12], noPhys: true },
   { k: ["Dark", "Thick", "Motion", "Space"], oct: ["Oct −", "Oct +"], sel: "F3: way", home: "Chords",
     seg: [[0, 0, "Next"], [2, 13, "F#3: the chord before · SEL + F3: rest or hold"], [15, 15, "Bass"]],
-    key: (k) => k === 0 ? "Next" : k === 1 ? "Prev" : k === 26 ? "Bass" : "" }];
+    key: (k) => k === 0 ? "Next" : k === 1 ? "Prev" : k === 2 ? "Freeze" : k === 3 ? "Drum" : k === 26 ? "Bass" : "" }];
 const niagBr = brackets.slice();                      // Niagara Drift's brackets (the drones', the keys')
 LIVE.forEach((L) => {
   L.br = L.seg.map(([a, b, cap]) => { bracket(keyLeft(a), keyLeft(b) + keyW, keyTop, cap, LEGEND, 11.5, 4); return brackets[brackets.length - 1]; });
