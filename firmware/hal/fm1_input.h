@@ -88,6 +88,7 @@
 #define FM1_NCOL 11u
 #define FM1_NKEY 41u              /* ids: 0..13 buttons, 14..40 note keys */
 #define FM1_NENC 7u
+#define FM1_PAIR_DROP 8u          /* rests running on one half of a learned pair: a full-cycle knob after all */
 
 
 /* key id at (physical column, packed row bit), -1 = none */
@@ -120,6 +121,8 @@ static volatile struct {
     uint8_t enc_rest[FM1_NENC];  /* learned rest (detent) states, bit per state */
     uint8_t enc_cand[FM1_NENC];  /* a state rested on outside them, and how often running (enc_cand_n) */
     uint8_t enc_cand_n[FM1_NENC];
+    uint8_t enc_rl[FM1_NENC];    /* the state last rested on, and how many rests running on it (enc_rn) */
+    uint8_t enc_rn[FM1_NENC];
     uint16_t enc_still[FM1_NENC]; /* frames since the last state change */
     int8_t enc_sub[FM1_NENC];    /* net transitions since the last rest state */
     int8_t enc_dir[FM1_NENC];    /* the last valid transition: +1 / -1 (0: none yet) */
@@ -322,6 +325,20 @@ static void fm1__frame(void)
              * as a knob let go does: a finger holding it between detents doesn't
              * teach it a wrong one (Evan, 2026-10-21: slow turns missed clicks) */
             uint32_t r = fm1_in.enc_rest[e], bit = 1u << cur, comp = 1u << (cur ^ 3u);
+            if (fm1_in.enc_rl[e] == cur) {
+                if (fm1_in.enc_rn[e] < 255u)
+                    fm1_in.enc_rn[e]++;
+            } else {
+                fm1_in.enc_rl[e] = (uint8_t)cur;
+                fm1_in.enc_rn[e] = 1;
+            }
+            /* a pair, but let go on one half of it time after time: a full-cycle knob that was held
+             * half way twice (its every click then counted twice), not a half-cycle one, which is let go
+             * on either half as it's turned. Back to the one state */
+            if (r == (bit | comp) && fm1_in.enc_rn[e] >= FM1_PAIR_DROP) {
+                fm1_in.enc_rest[e] = (uint8_t)bit;
+                r = bit;
+            }
             if (!(r & bit)) {
                 if (fm1_in.enc_cand[e] == cur) {
                     fm1_in.enc_cand_n[e]++;
