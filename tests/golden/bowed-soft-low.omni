@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# the same-samples check (tools/same_samples.py): the Bowed pad's violas, celli and basses alone (each instrument's
+# changes, csx: theirs softer than the violins'), the bowed-take voicing 3 s a chord at Snap 25, mf. Not a test of its own.
+notips
+phones 1
+tap PLAY
+wait 1500
+tap HOME
+kpage 1
+spin K1 -40
+spin K1 5
+kpage 4
+turn K1 -40
+kpage 0
+set 87 100
+set 62 0
+set 63 18
+set 95 35
+set 64 1
+wait 600
+bowed only 39
+expr 0
+wav bowed-soft-low.wav
+chord 0 4800 700
+chord 1 6400 300
+chordgo 1 25
+wait 3000
+chord 0 4500 700
+chord 1 6000 400
+chordgo 1 25
+wait 3000
+chord 0 4100 700
+chord 1 5600 800
+chordgo 1 25
+wait 3000
+chord 0 4300 700
+chord 1 5800 700
+chordgo 1 25
+wait 3000
+chord 0 4800 700
+chord 1 6300 700
+chordgo 1 25
+wait 3000
+wait 2500
+wavstop

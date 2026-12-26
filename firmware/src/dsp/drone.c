@@ -2203,6 +2203,12 @@ static float pv_each(int i, float salt)          /* a player's own share of a sp
  * change when there is one). Open strings, the semitones from the first finger to the fourth, how far up each
  * string goes (the top string further) */
 enum { PV_VLN, PV_VLA, PV_VC, PV_DB };
+static const float PV_CSX0[6] = {1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f};
+static const float *pv_csx(const pv_t *v)        /* a player's own changes (Bowed's, by its instrument; the others
+                                                  * as they were) */
+{
+    return PAD_KIND[pad_kind].force > 0.0f ? bwt.csx[v->ins & 3] : PV_CSX0;
+}
 static const int8_t PV_OPEN[4][4] = {{55, 62, 69, 76}, {48, 55, 62, 69}, {36, 43, 50, 57}, {28, 33, 38, 43}};
 static const uint8_t PV_SPAN[4] = {5, 5, 3, 2}, PV_UPLO[4] = {14, 14, 12, 9}, PV_UPTOP[4] = {20, 20, 19, 12};
 static void pv_place(pv_t *v, int n, int i)     /* a note from nothing: the string a player would take it on */
@@ -2367,7 +2373,7 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
         v->ac = note >= 64.0f && pvo_rand() < bwt.acc ? fm_clampf((pv.Ft - 0.3f) * 2.5f, 0.0f, 1.0f) : 0.0f;
         if (v->ac > 0.0f)
             v->vo = -1.2f;
-        const float gt = G > 0.0f ? fm_maxf(G - 0.6f * late, 0.06f) * (0.9f + 0.2f * pvo_rand()) : 0.0f;
+        const float gt = G > 0.0f ? fm_maxf(G - 0.6f * late, 0.06f) * (0.9f + 0.2f * pvo_rand()) * pv_csx(v)[5] : 0.0f;
         const float n0 = v->nt;                 /* (the note it leaves) */
         v->nt = note;
         v->ns = 0.0f;
@@ -2415,7 +2421,8 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
                        : fk == 1 || (fk == 3 && !v->xs) ? bwt.xct * (0.75f + 0.5f * pvo_rand())   /* (onto another string:
                                                  * the bow rolling over, softer) */
                        : fk == 0 ? bwt.slur_t * (0.75f + 0.5f * pvo_rand()) : bwt.slur_t * (1.0f + pvo_rand());
-        int slurred = G > 0.0f || leap ? pvo_rand() < bwt.gsl : pvo_rand() < (quick ? bwt.slq : bwt.slur + 0.1f * pv.Ft);
+        const float tfx = tf * pv_csx(v)[4];   /* (each instrument's own: slower low) */
+        int slurred = G > 0.0f || leap ? pvo_rand() < bwt.gsl : pvo_rand() < (quick ? bwt.slq : bwt.slur + 0.1f * pv.Ft + pv_csx(v)[3]);
         if (lead && fol && lead->slr)           /* (the leader's bowing too) */
             slurred = lead->slr - 1;
         else if (lead && !fol)
@@ -2424,7 +2431,7 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
             /* slurred: the new note under the same bow, a finger's change over 20-45 ms, the players not
              * quite together (up to 50 ms at pp, 110 at fff); the bow turns when it runs out, as it would */
             v->gc = -fm_maxf(G > 0.0f ? late : pvo_rand() * (0.05f + 0.06f * pv.Ft) * bwt.landw, 0.001f);
-            v->gv = gt > 0.0f ? 1.0f / gt : fk >= 2 ? 1.0f / tg : 1.0f / tf;
+            v->gv = gt > 0.0f ? 1.0f / gt : fk >= 2 ? 1.0f / tg : 1.0f / tfx;
             v->gs = fk == 2 || v->xs ? (float)sh : fk == 3 ? (sh > 0 ? 0.15f : -0.15f) : 0.0f;
             v->cut &= (uint8_t)~24u;
             v->lvl = lvl;
@@ -2438,9 +2445,9 @@ static void pad_voice_set(int i, int wave, float note, float pan, float lvl, flo
          * the turn first) */
         const float tt = G > 0.0f ? late + 0.03f + 0.03f * pvo_rand()
                        : fm_maxf(bwt.ct0 * (0.4f + q) + pvo_rand() * (0.05f + 0.08f * q) * bwt.landw, fk >= 2 ? tg + 0.01f : 0.0f);
-        v->gc = -(G > 0.0f ? late : fm_maxf(tt - (fk >= 2 ? tg : 0.5f * tf), 0.001f));   /* (a shift slides into
+        v->gc = -(G > 0.0f ? late : fm_maxf(tt - (fk >= 2 ? tg : 0.5f * tfx), 0.001f));   /* (a shift slides into
                                                  * the turn; a finger lands with it) */
-        v->gv = gt > 0.0f ? 1.0f / gt : fk >= 2 ? 1.0f / tg : 1.0f / tf;
+        v->gv = gt > 0.0f ? 1.0f / gt : fk >= 2 ? 1.0f / tg : 1.0f / tfx;
         v->gs = fk == 2 || v->xs ? (float)sh : fk == 3 ? (sh > 0 ? 0.15f : -0.15f) : 0.0f;   /* (onto another string: the
                                                  * old finger lifted as the hand goes, a hint of it) */
         v->bp = pv_bow_at(v);                   /* (the stroke cut short: the next from here) */
@@ -5708,7 +5715,8 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                                                          * a change's turn lighter still, and slower when
                                                          * quiet: from the key into the turn, out of it as a bloom */
                             const int ch = (v->cut & 24u) != 0;
-                            const float sg = ch ? 0.05f + 0.1f * (1.0f - F) : 0.09f, u1 = v->ta / sg;
+                            const float *cs = pv_csx(v);
+                            const float sg = ch ? (0.05f + 0.1f * (1.0f - F)) * cs[0] : 0.09f, u1 = v->ta / sg;
                             float wt;
                             if (v->cut & 8u) {
                                 const float x = fm_clampf(1.0f - v->tb / fm_maxf(v->tw, 0.001f), 0.0f, 1.0f);
@@ -5720,8 +5728,8 @@ static __attribute__((noinline)) void pv_run(uint32_t n)
                             wt += v->hv <= 0.0f && v->ta >= 0.0f && v->ta < 4.0f * sg ? fm_expf(-0.5f * u1 * u1) : 0.0f;
                             if ((v->cut & 16u) && v->ta >= 4.0f * sg)
                                 v->cut &= (uint8_t)~16u;
-                            f *= 1.0f - (ch ? bwt.ctf * (0.35f - 0.1f * F) : 0.2f) * wt;
-                            dip = 1.0f - (ch ? bwt.ctd * (0.45f - 0.25f * F) * (1.0f - bwt.ctp * (1.0f - F) * (1.0f - F)) : 0.1f) * wt;
+                            f *= 1.0f - (ch ? bwt.ctf * cs[2] * (0.35f - 0.1f * F) : 0.2f) * wt;
+                            dip = 1.0f - (ch ? bwt.ctd * cs[1] * (0.45f - 0.25f * F) * (1.0f - bwt.ctp * (1.0f - F) * (1.0f - F)) : 0.1f) * wt;
                             dip *= 1.0f - hd;
                             ring = ch ? 1.0f - 0.24f * fm_minf(wt, 1.0f)
                                  : v->tb < 0.012f || (v->hv <= 0.0f && v->ta >= 0.0f && v->ta < 0.03f) ? 0.76f : 1.0f;
