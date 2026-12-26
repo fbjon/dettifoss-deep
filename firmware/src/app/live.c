@@ -41,7 +41,11 @@
  *   SEL + G5       BASS: the bass sounding held under the chords that follow, through rests too (G5 dim, "bass
  *                  held" under it on the screen), till SEL + G5 again (a tap alone was too easy to hit at the top of
  *                  the lead)
- *   G3 .. G5       the lead: one note at a time, the last key pressed; held notes glide; pressed harder,
+ *   G3             FREEZE: while it's held the reverb's tail rings on for ever, with nothing new going into it (on
+ *                  another page too, till it's let go)
+ *   G#3            the big DRUMS (drum.c), on the chord's bass, struck on the let-go: how hard the key was pressed
+ *                  sets the least it strikes with, and the longer it's held the harder, its light coming up with it
+ *   A3 .. G5       the lead: one note at a time, the last key pressed; held notes glide; pressed harder,
  *                  brighter, with more vibrato. Its sound is the Preset's: Swell, Glass, Reed
  *   OCT- / OCT+    the lead an octave down / up (-1 .. +1); the chords keep the Live page's octave
  *   SELECT, the knobs, ALGORITHM, PRESETS   as on the Live page
@@ -59,8 +63,11 @@ static const char *const LV_PC[12] = {"C", "Db", "D", "Eb", "E", "F", "F#", "G",
 #define LV_LOW 41                              /* F3's root: its bass F2 (MIDI) */
 #define PG_NEXT 0                              /* F3 */
 #define PG_PREV 1                              /* F#3 */
-#define PG_LEAD0 2                             /* G3 .. G5: the lead (keys 2 .. 26) */
-#define PG_NLEAD 25
+#define PG_FREEZE 2                            /* G3 */
+#define PG_DRUM 3                              /* G#3 */
+#define PG_LEAD0 4                             /* A3 .. G5: the lead (keys 4 .. 26) */
+#define PG_NLEAD 23
+#define PG_DRUM_MS 1200u                       /* the drum's key held this long: the full stroke */
 typedef struct { int8_t root; uint8_t mods; } pg_chord_t;
 static const pg_chord_t PG_DEMO[] = {{7, 0}, {4, 1u << LM_MIN}, {0, 1u << LM_MIN | 1u << LM_MAJ7}, {2, 1u << LM_MIN | 1u << LM_7},
                                      {7, 1u << LM_MIN | 1u << LM_7}};   /* (as roots and modifiers: pg_demo) */
@@ -131,6 +138,9 @@ static struct {
     int16_t vu[3];
     int16_t ps[DR_PAD_NSEC];                   /* Pairs: each Bowed section's note (MIDI) */
     int8_t pc;                                 /* ... the clicks up since the chord (down: fewer) */
+    uint8_t frz;                               /* the song: FREEZE held */
+    uint8_t dheld, dpress;                     /* ... the DRUMS' key held, its hardest pressure since */
+    uint32_t dt;                               /* ... since when */
 } lv = {-1, 0, 0, -1, 0, 0, 0, 50, {0, 0, 0, 0}, 0, 0, -1, -1, 0, -1, 0, 0, 60, 12, 0, 0, 0, 0, 0, "", {0}, 0, 0, 0,
         0, 0, 0, 90, 1, 0, 40, 0, 0, 0, 7, 100, 100, {0, 0, 0, 0}, 0, 0, 0, -1, 0, 0, 0, 0, 0};
 
@@ -986,8 +996,29 @@ static void pg_lead(uint32_t keys, uint32_t ch)   /* the lead: one note, the las
     } else if (lv.lnote)
         dr_lead(lv.lnote * 100, 0);
 }
-static void pg_lead_off(void)                  /* the page left: the lead let go */
+static void pg_freeze(int on)
 {
+    if (lv.frz != on)
+        dr_rev_freeze(lv.frz = (uint8_t)on);
+}
+static int pg_drum_level(void)                 /* the stroke the drum's key would give now, 0 .. 100 */
+{
+    const uint32_t ms = plat_ms() - lv.dt;
+    const int from = 25 + lv.dpress * 50 / 127;
+    return from + (int)((uint32_t)(100 - from) * (ms < PG_DRUM_MS ? ms : PG_DRUM_MS) / PG_DRUM_MS);
+}
+static void pg_drum(int down)
+{
+    if (down) {
+        lv.dt = plat_ms();
+        lv.dpress = 0;
+    } else if (lv.dheld)                       /* the bass's note, F#1 .. F2 (no chord yet: the section's first) */
+        dr_drum(pg_drum_level(), 30 + ((lv.root >= 0 ? lv.note[0] : hz_tonic()) + 120 - 30) % 12);
+    lv.dheld = (uint8_t)down;
+}
+static void pg_lead_off(void)                  /* the page left: the lead let go, a drum not struck */
+{
+    lv.dheld = 0;
     lv.nlead = 0;
     if (lv.lnote)
         dr_lead(lv.lnote * 100, 0);
@@ -1009,6 +1040,10 @@ static void pg_keys(uint32_t keys, uint32_t ch)
                 pg_jump(k);
             }
         }
+    if (ch >> PG_FREEZE & 1u)
+        pg_freeze((int)(keys >> PG_FREEZE & 1u));
+    if (ch >> PG_DRUM & 1u)
+        pg_drum((int)(keys >> PG_DRUM & 1u));
     if (ch & (((1u << PG_NLEAD) - 1u) << PG_LEAD0))
         pg_lead(keys, ch);
     if (bass) {                                /* SEL + G5: the bass sounding held under the next chords, or let go */
@@ -2091,6 +2126,13 @@ static void live_run(void)                     /* each frame: the lead's pressur
         }
     } else
         lv.lpress = 0;                         /* (let go, the engine's back at 0) */
+    if (lv.dheld) {
+        const int p = plat_pressure(PG_DRUM);
+        if (p > lv.dpress)
+            lv.dpress = (uint8_t)p;
+    }
+    if (lv.frz && !(ui.keys >> PG_FREEZE & 1u))   /* (let go on another page) */
+        pg_freeze(0);
     if (pg_play())
         hz_run();
     live_keep();
@@ -2108,6 +2150,8 @@ static int live_led(int k)                     /* a key's light on the page, 0..
     }
     if (pg_play())                             /* the progression: next and previous, taking turns at full */
         return k == LV_BASS_K && lv.pbass >= 0 && !(lv.nlead && k == lv.lead[lv.nlead - 1]) ? LED_DIM
+               : k == PG_FREEZE ? (lv.frz ? 255 : LED_DIM)
+               : k == PG_DRUM ? (lv.dheld ? LED_DIM + (255 - LED_DIM) * pg_drum_level() / 100 : LED_DIM)
                : k > PG_PREV ? (lv.nlead && k == lv.lead[lv.nlead - 1] ? 255 : 0)
                              : (int)(plat_ms() / 500u & 1u) == k ? 255 : 96;
     if (lv.mode == LV_R)                       /* R: the chord's keys */
@@ -2184,9 +2228,8 @@ static int32_t sg_strip(int32_t x, int32_t y, int at)
 #define LK_LINE_Y (LK_HINT_Y - (int32_t)LK_F_TAG.h - 1)   /* the line over it: the steps, the octave, Snap */
 static const char *const HINT_LIVE[] = {"SAVE", "a step in section A", "HOME", "the song", 0,
                                         "SAVE", "a step in A", "HOME", "the song", 0, 0};
-static const char *const HINT_SONG[] = {"F3", "next", "F#3", "back", "EDIT", "steps", "SEL+EDIT", "order", 0,
-                                        "F3", "next", "EDIT", "steps", "SEL+EDIT", "order", 0,
-                                        "F3", "next", "EDIT", "steps", 0, 0};
+static const char *const HINT_SONG[] = {"F3", "next", "G3", "freeze", "G#3", "drum", "EDIT", "steps", 0,
+                                        "F3", "next", "G3", "freeze", "G#3", "drum", 0, 0};
 static const char *const HINT_EDIT[] = {"SELECT", "step", "SAVE", "keep", "SEL+SAVE", "cut", "EDIT", "done", 0,
                                         "SELECT", "step", "SAVE", "keep", "SEL+SAVE", "cut", 0, 0};
 static const char *const HINT_ORDER[] = {"F4-E5", "section", "SAVE", "place", "SEL+SAVE", "cut", "F3", "stop", 0,

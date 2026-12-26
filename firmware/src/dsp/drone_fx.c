@@ -360,6 +360,20 @@ static void fx_gains(void)                       /* ... where they're set: no ra
     fx_g[4] = fm_sqrtf(pfs[P_REV_MIX] * 0.01f);
 }
 
+/* THE FREEZE HELD (dr_rev_freeze): the tail rings on as at Inf, whatever Length says, stopped too, with its input shut
+ * (rv_in, 30 ms; back over 250): what's played meanwhile stays out of it, and dry. Let go, Length's decay again */
+static float rv_in = 1.0f;
+static void rv_gate(uint32_t n)                  /* (the send, where fx_run keeps it: snq the mid, sfr the side) */
+{
+    const float d = rv_frz ? -1.0f / (0.030f * DR_SR) : 1.0f / (0.250f * DR_SR);
+    uint32_t j;
+    for (j = 0; j < n; j++) {
+        rv_in = fm_clampf(rv_in + d, 0.0f, 1.0f);
+        snq[j] *= rv_in;
+        sfr[j] *= rv_in;
+    }
+}
+
 /* the reverb's coefficients for this block: the gains from LENGTH (Inf while playing; stopped, a freeze lets go
  * over about twice the Fade time, at least 1.5 s), damp's k, the input gain; the type's pre-delay, swing and width glide */
 static void rv_coefs(float ease)
@@ -369,7 +383,10 @@ static void rv_coefs(float ease)
     int inf = rt <= 0.0f;
     uint32_t i;
     const float cut = chord_cut();
-    if (inf && fade_target <= 0.0f) {   /* stopped or stopping: a freeze lets go, over about twice the Fade */
+    if (rv_frz) {                        /* (caught in ~30 ms: a short tail would be gone in the usual glide) */
+        inf = 1;
+        ease = fm_maxf(ease, 0.18f);
+    } else if (inf && fade_target <= 0.0f) {   /* stopped or stopping: a freeze lets go, over about twice the Fade */
         fsec = fm_maxf(2.0f * dr_time_s(P_FADE, par[P_FADE]), 1.5f);
         rt = fsec;
         inf = 0;
@@ -450,6 +467,8 @@ static void rv_block(uint32_t nt, float dt)
     static const float MR[4] = {0.31f, 0.43f, 0.57f, 0.71f};   /* the swings, Hz */
     const float inv = nt ? 1.0f / (float)nt : 0.0f, pt = t->pre_ms * 0.001f * RV_FS;
     uint32_t i;
+    if (rv_frz || rv_in < 1.0f)
+        rv_gate(2u * nt);
     for (i = 0; i < 4u; i++)
         rv.mph[i] = advance(rv.mph[i], MR[i] * dt);
     if (rv.xf >= 1.0f && fm_fabsf((float)(uint32_t)((float)RV_LEN[0] * t->size) - rv.cur[0]) > 0.5f) {

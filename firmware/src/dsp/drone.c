@@ -732,7 +732,7 @@ void dr_param_text(int i, int v, char *b)
 }
 
 /* -------------------------------------------------------------- commands --- */
-enum { C_SET, C_PLAY, C_VOICE, C_PANIC, C_SLIDE, C_LFO_RESET, C_PSLIDE, C_SEED, C_DUCK, C_GEST, C_CHORD, C_CHORD_GO, C_LEAD, C_PAD, C_ARP, C_MIX, C_EXPR };
+enum { C_SET, C_PLAY, C_VOICE, C_PANIC, C_SLIDE, C_LFO_RESET, C_PSLIDE, C_SEED, C_DUCK, C_GEST, C_CHORD, C_CHORD_GO, C_LEAD, C_PAD, C_ARP, C_MIX, C_EXPR, C_DRUM, C_FREEZE };
 /* a load (boot, project_apply) posts every value at once, before the render drains any: the queue holds
  * them all (at 64 the last values of a saved sound were dropped at start-up, the macros among them; at 128 a test
  * setting the pad's 48 voices lost a third of them) */
@@ -778,6 +778,11 @@ void dr_chord_rest(int snap, int bass)       /* (go's: 2 a rest, 3 one keeping t
     post(C_CHORD_GO, snap < 0 ? 0 : snap > 100 ? 100 : snap, bass ? 3 : 2);
 }
 void dr_lead(int note_c, int gate) { post(C_LEAD, gate ? 1 : 0, note_c); }
+void dr_drum(int strength, int note)
+{
+    post(C_DRUM, strength < 0 ? 0 : strength > 100 ? 100 : strength, note < 0 ? 0 : note > 127 ? 127 : note);
+}
+void dr_rev_freeze(int on) { post(C_FREEZE, on != 0, 0); }
 void dr_lead_kind(int kind) { post(C_LEAD, 2, kind < 0 || kind >= DR_LEAD_KINDS ? 0 : kind); }
 void dr_lead_press(int p) { post(C_LEAD, 3, p < 0 ? 0 : p > 127 ? 127 : p); }
 void dr_mix(int what, int db)
@@ -1087,6 +1092,8 @@ static float fade_rate(void)                      /* per sample: 0.05 s * 1200^(
 }
 
 static void fx_clear(void);                      /* drone_fx.c, included below */
+static uint8_t rv_frz;                           /* ... the reverb's freeze held */
+static void drum_strike(int strength, int note); /* drum.c, included below */
 static void macro_reset(void);                   /* the macros' moves at rest (below) */
 
 /* a rest (dr_chord_rest): the chord's notes released (cr.g, 1 .. 0, cr.g0 where the block began, cr.gr a sample's
@@ -3007,6 +3014,8 @@ static void drain(void)
             if (a < DR_NGROUPS)
                 grp[a].gtarget = b ? 1.0f : 0.0f;
             break;
+        case C_DRUM: drum_strike(a, b); break;
+        case C_FREEZE: rv_frz = (uint8_t)a; break;
         case C_LEAD:
             if (a == 2) {                      /* the kind */
                 ld.kind = b;
@@ -4343,6 +4352,8 @@ void dr_pad_hooks(int (*hand)(void), int (*wait)(void))
     pad_hand = hand;
     pad_wait = wait;
 }
+
+#include "drum.c"                        /* the big drums */
 
 static __attribute__((noinline)) void lead_run(uint32_t n)             /* into padl / padr: it plays stopped too */
 {
@@ -6472,6 +6483,14 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
                 }
                 fx_snd |= (uint8_t)snd_on;
             }
+            drum_clock(k);
+            if (dh.live) {                       /* the big drums, here too */
+                if (!fx_snd)
+                    for (j = 0; j < k; j++)
+                        sndq_d[j] = sndq_r[j] = 0.0f;
+                drum_run(mixl, mixr, sndq_r, k, snq, sfr);   /* (the drones' scratch, unused by now) */
+                fx_snd = 1;
+            }
         }
         PROF_LAP(3);
 #else
@@ -6491,7 +6510,7 @@ void dr_render(int32_t *out, uint32_t n, uint32_t gain_q12)
          * rest until PLAY */
         if (fade > 0.0f || fade_target > 0.0f || fx_quiet < 160u ||
 #if PAD_AHEAD
-            live || padq_on) {
+            live || padq_on || dh.live) {
 #else
             ld.gate || ld.amp > 0.0f || pv.live || ar.live || (ar.on && ch_on)) {
 #endif

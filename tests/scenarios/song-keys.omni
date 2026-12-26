@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The song page's low keys: G3 the reverb's freeze while held, G#3 the big drums, struck on the let-go
+notips
+tap PLAY
+wait 1500
+tap HOME
+wait 600
+tapkey 0
+wait 500
+expect freeze 0
+key 2 down
+wait 50
+expect freeze 1
+key 2 up
+wait 50
+expect freeze 0
+# held on another page: still held, let go there
+key 2 down
+wait 50
+tap EDIT
+wait 100
+expect freeze 1
+key 2 up
+wait 50
+expect freeze 0
+tap EDIT
+wait 100
+# the drum: from a light touch up to full in 1.2 s; the page left with it held: not struck
+expect drum -1
+key 3 down
+wait 20
+expect drum 26
+wait 1300
+expect drum 100
+key 3 up
+wait 20
+expect drum -1
+key 3 down
+pressure 3 127
+wait 50
+expect drum 76
+tap HOME
+wait 50
+expect drum -1
+key 3 up
+wait 50
