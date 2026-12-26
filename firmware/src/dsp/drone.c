@@ -6141,8 +6141,8 @@ static void arp_follow(void)                     /* the arp's tones and its beat
                                                      * register) */
     float t[4], x;
     int on[4], i, k, n = 0;
-    ar.play = (uint8_t)(ar.on && ch_on && !cr.rest);
-    ar.rest = (uint8_t)(ar.on && ch_on && cr.rest);
+    ar.play = (uint8_t)(ar.on && ch_on && !cr.rest && fade_target > 0.0f);   /* (stopped: still, as the pad) */
+    ar.rest = (uint8_t)(ar.on && ch_on && cr.rest && fade_target > 0.0f);
     ar.wave = ar.wv >= 0 ? (uint8_t)ar.wv : AR_WAVE[pad_kind];
     t[0] = (float)chs_main[0] * 0.01f;
     t[1] = (float)(chs_main[0] + chs_iv[0]) * 0.01f;
