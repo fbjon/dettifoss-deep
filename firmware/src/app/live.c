@@ -141,6 +141,7 @@ static struct {
     uint8_t frz;                               /* the song: FREEZE held */
     uint8_t dheld, dpress;                     /* ... the DRUMS' key held, its hardest pressure since */
     uint32_t dt;                               /* ... since when */
+    int8_t dk[DR_DK_N];                        /* ... their sound (DR_DK_*) */
 } lv = {-1, 0, 0, -1, 0, 0, 0, 50, {0, 0, 0, 0}, 0, 0, -1, -1, 0, -1, 0, 0, 60, 12, 0, 0, 0, 0, 0, "", {0}, 0, 0, 0,
         0, 0, 0, 90, 1, 0, 40, 0, 0, 0, 7, 100, 100, {0, 0, 0, 0}, 0, 0, 0, -1, 0, 0, 0, 0, 0};
 
@@ -1335,10 +1336,13 @@ static void pg_demo(void)                      /* the song as at the start: the 
  *              (how much the key's pressure opens the filter and deepens the vibrato)
  *   5 MIX      the drones', the pad's, the lead's and the arp's levels, each in dB over its own (0 as the sound has
  *              it), down to off
+ *   6 DRUMS    the big drums' Level (dB), Tune (semitones from the chord's bass), Length, Hall (their own)
+ *   7 STROKE   ... and their stroke: Beater (soft .. hard), Bend (how far a hard one falls), Drive, Vary (how much one
+ *              differs from the next, the answers too). Both: 0 the drums as made
  * SELECT stops at either end (a quick turn left: PLAY); HOME on another page back to PLAY. The page is the Live
  * page's and the progression's both */
-enum { KP_PLAY, KP_CHORDS, KP_ARP, KP_LEAD, KP_MIX, KP_N };
-static const char *const KP_NAME[KP_N] = {"PLAY", "CHORDS", "ARP", "LEAD", "MIX"};
+enum { KP_PLAY, KP_CHORDS, KP_ARP, KP_LEAD, KP_MIX, KP_DRUMS, KP_STROKE, KP_N };
+static const char *const KP_NAME[KP_N] = {"PLAY", "CHORDS", "ARP", "LEAD", "MIX", "DRUMS", "STROKE"};
 static int live_page(void) { return lv.page; }
 static const char *live_page_name(void) { return KP_NAME[lv.page]; }
 static int live_npage(void) { return KP_N; }
@@ -1724,6 +1728,17 @@ static void live_lead_knob(int i, int32_t e)
     }
 }
 
+static int lv_db(int v, int32_t e)             /* a level, a dB a detent, 6 at most, off under -30 */
+{
+    const int x = v == -LV_MIX_OFF && e > 0 ? -30 + (int)e - 1 : v + (int)e;
+    return x < -LV_MIX_OFF ? -LV_MIX_OFF : x > 6 ? 6 : x;
+}
+static int lv_drum_clamp(int i, int v)
+{
+    const int lo = i == DR_DK_LEVEL ? -LV_MIX_OFF : i == DR_DK_TUNE ? -12 : -100;
+    const int hi = i == DR_DK_LEVEL ? 6 : -(lo);
+    return v < lo ? lo : v > hi ? hi : v;
+}
 static int live_knob(int i, int32_t e)         /* a knob on a page but PLAY (PLAY's are the macros: 0) */
 {
     int v;
@@ -1738,13 +1753,16 @@ static int live_knob(int i, int32_t e)         /* a knob on a page but PLAY (PLA
         live_lead_knob(i, e);
         ui.glab_until = 0;
         return 1;
+    case KP_DRUMS:
+    case KP_STROKE:
+        i += lv.page == KP_STROKE ? DR_DK_BEATER : 0;
+        lv.dk[i] = (int8_t)(i == DR_DK_LEVEL ? lv_db(lv.dk[i], e) : lv_drum_clamp(i, lv.dk[i] + (int)e * (i == DR_DK_TUNE ? 1 : 5)));
+        dr_drum_set(i, lv.dk[i]);
+        ui.glab_until = 0;
+        return 1;
     default:                                   /* MIX: a layer's level, a dB a detent (under -30: off) */
-        v = lv.mix[i] + (int)e;
-        v = v < -LV_MIX_OFF ? -LV_MIX_OFF : v > 6 ? 6 : v;
-        if (lv.mix[i] == -LV_MIX_OFF && e > 0)  /* (off, up: from -30) */
-            v = -30 + (int)e - 1;
-        lv.mix[i] = (int8_t)v;
-        dr_mix(i, v);
+        lv.mix[i] = (int8_t)lv_db(lv.mix[i], e);
+        dr_mix(i, lv.mix[i]);
         ui.glab_until = 0;
         return 1;
     }
@@ -1811,6 +1829,14 @@ static void live_knob_at(int pk, int32_t e)    /* a Live page's knob from elsewh
     live_knob(pk % 4, e);
     lv.page = was;
 }
+static uint32_t lv_dk_sig(void)
+{
+    uint32_t h = 0;
+    int i;
+    for (i = 0; i < DR_DK_N; i++)
+        h = h * 31u + (uint8_t)lv.dk[i];
+    return h * 2654435761u;
+}
 static uint32_t live_sig(void)                 /* what the knobs' cards show of the page */
 {
     return (uint32_t)(uint8_t)lv.height | (uint32_t)(uint8_t)lv.spread << 8 | (uint32_t)lv.mode << 16 |
@@ -1820,7 +1846,7 @@ static uint32_t live_sig(void)                 /* what the knobs' cards show of 
             (uint32_t)lv.lsnd << 24 | (uint32_t)lv.lpk << 27) * 2654435761u ^
            ((uint32_t)(uint8_t)lv.mix[0] | (uint32_t)(uint8_t)lv.mix[1] << 8 | (uint32_t)(uint8_t)lv.mix[2] << 16 |
             (uint32_t)(uint8_t)lv.mix[3] << 24) * 2246822519u ^
-           ((uint32_t)lv.lglide | (uint32_t)lv.lvib << 8 | (uint32_t)lv.lpr << 16 | (uint32_t)lv.hmode << 24) * 40503u);
+           ((uint32_t)lv.lglide | (uint32_t)lv.lvib << 8 | (uint32_t)lv.lpr << 16 | (uint32_t)lv.hmode << 24) * 40503u) ^ lv_dk_sig();
 }
 static int live_mode(void) { return pg_play() ? -1 : lv.mode; }
 
@@ -1828,7 +1854,8 @@ static int live_mode(void) { return pg_play() ? -1 : lv.mode; }
  * under it; gray when it does nothing here (Height and Spread in P; the pages to come); a dot row for 0..100 */
 static const char *const KP_CARD[KP_N][4] = {{"", "", "", ""}, {"Snap", "Height", "Spread", "Keys"},
                                              {"Tempo", "Division", "Pattern", "Length"},
-                                             {"Sound", "Glide", "Vibrato", "Press"}, {"Drones", "Pad", "Lead", "Arp"}};
+                                             {"Sound", "Glide", "Vibrato", "Press"}, {"Drones", "Pad", "Lead", "Arp"},
+                                             {"Level", "Tune", "Length", "Hall"}, {"Beater", "Bend", "Drive", "Vary"}};
 static const char *const ARP_PAT_CARD[DR_ARP_NKIND] = {
     "Up", "Down", "Up-dn", "Up-dn+", "Rand", "Walk", "3rds up", "3rds dn", "3rds ud", "3rds du", "Casc", "Casc up",
     "Casc u-d", "Alberti", "Conv", "Diverge", "Top", "Low", "Chord"};
@@ -1920,10 +1947,10 @@ static void lk_live_card(int i, int32_t x, int32_t cx, int on)
             sub = v ? "%" : "";
         }
         break;
-    default:                                   /* MIX */
+    default:                                   /* MIX, DRUMS, STROKE */
         {
-            const int d = lv.mix[i];
-            if (d <= -LV_MIX_OFF)
+            const int m = lv.page == KP_MIX, k = lv.page == KP_STROKE ? DR_DK_BEATER + i : i, d = m ? lv.mix[i] : lv.dk[k];
+            if (d <= -LV_MIX_OFF && (m || k == DR_DK_LEVEL))
                 scopy(t, "Off");
             else {
                 if (d > 0)
@@ -1931,8 +1958,10 @@ static void lk_live_card(int i, int32_t x, int32_t cx, int on)
                 if (d < 0)
                     scopy(t, "-");
                 itoa_u((uint32_t)(d < 0 ? -d : d), lv_end(t));
-                sub = "dB";
+                sub = m || k == DR_DK_LEVEL ? "dB" : k == DR_DK_TUNE ? "semis" : "";
             }
+            if (!m && k > DR_DK_TUNE)
+                frac = (d + 100) / 2;
         }
         break;
     }
@@ -2061,6 +2090,10 @@ static void live_apply(void)                   /* the settings as the project ha
         lv.ex[k] = (int8_t)(x < -100 ? -100 : x > 100 ? 100 : x);
         dr_expr(k, lv.ex[k]);
     }
+    for (k = 0; k < DR_DK_N; k++) {
+        lv.dk[k] = (int8_t)lv_drum_clamp(k, proj.pl.dk[k]);
+        dr_drum_set(k, lv.dk[k]);
+    }
     lv.etg = proj.pl.etg < LV_EX_N ? proj.pl.etg : (uint8_t)LV_EX_BG;
 }
 static void live_restore(void)
@@ -2078,7 +2111,8 @@ static void live_keep(void)
         proj.pl.spread == lv.spread && proj.pl.oct == lv.oct && proj.pl.loct == lv.loct && proj.pl.abpm == lv.abpm &&
         proj.pl.adiv == lv.adiv && proj.pl.apat == lv.apat && proj.pl.alen == lv.alen && proj.pl.lsnd == lv.lsnd &&
         proj.pl.lglide == lv.lglide && proj.pl.lvib == lv.lvib && proj.pl.lpress == lv.lpr &&
-        !memcmp(proj.pl.mix, lv.mix, sizeof lv.mix) && !memcmp(proj.pl.ex, lv.ex, sizeof lv.ex) && proj.pl.etg == lv.etg)
+        !memcmp(proj.pl.mix, lv.mix, sizeof lv.mix) && !memcmp(proj.pl.ex, lv.ex, sizeof lv.ex) && proj.pl.etg == lv.etg &&
+        !memcmp(proj.pl.dk, lv.dk, sizeof lv.dk))
         return;
     proj.pl.snap = lv.snap;
     proj.pl.dip = lv.dip;
@@ -2100,6 +2134,7 @@ static void live_keep(void)
     memcpy(proj.pl.mix, lv.mix, sizeof lv.mix);
     memcpy(proj.pl.ex, lv.ex, sizeof lv.ex);
     proj.pl.etg = lv.etg;
+    memcpy(proj.pl.dk, lv.dk, sizeof lv.dk);
     mark_dirty();
 }
 

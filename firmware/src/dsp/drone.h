@@ -324,6 +324,9 @@ void dr_chord_rest(int snap, int bass);       /* bass: the bass goes on sounding
 void dr_lead(int note_c, int gate);           /* the lead: a note (MIDI x 100), held (1) or let go (0) */
 #define DR_LEAD_KINDS 3
 void dr_drum(int strength, int note);         /* a stroke on the big drums (drum.c), 0 .. 100, tuned to a note (MIDI) */
+enum { DR_DK_LEVEL, DR_DK_TUNE, DR_DK_LENGTH, DR_DK_HALL, DR_DK_BEATER, DR_DK_BEND, DR_DK_DRIVE, DR_DK_VARY, DR_DK_N };
+void dr_drum_set(int what, int v);            /* the drums' sound, DR_DK_*, 0 as made: Level (dB, -31 off .. 6), Tune
+                                               * (semitones, -12 .. 12), the others -100 .. 100 */
 void dr_rev_freeze(int on);                   /* the reverb's tail held as it is, nothing new into it, till let go */
 void dr_lead_kind(int kind);                  /* the lead's sound: 0 Swell, 1 Glass, 2 Reed (a Preset's, as the pad's) */
 void dr_lead_press(int p);                    /* the held key's pressure, 0 .. 127: brighter, more vibrato */
