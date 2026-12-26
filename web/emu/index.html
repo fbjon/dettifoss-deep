@@ -646,9 +646,10 @@ LIVE.forEach((L) => {
 const physName = (k) => NOTE[k % 12] + (Math.floor((53 + k) / 12) - 1);   // key 0 F3
 let liveState = -1;
 function setJob(c, s, col) { c.job.textContent = s; c.job.style.fill = col; }
-// the Live page's knobs on its other pages (SELECT): CHORDS, ARP, LEAD, MIX
+// the Live page's knobs on its other pages (SELECT): CHORDS, ARP, LEAD, MIX, DRUMS, STROKE
 const KPAGE = [null, ["Snap", "Height", "Spread", "Keys"], ["Tempo", "Division", "Pattern", "Length"],
-  ["Sound", "Glide", "Vibrato", "Press"], ["Drones", "Pad", "Lead", "Arp"]];
+  ["Sound", "Glide", "Vibrato", "Press"], ["Drones", "Pad", "Lead", "Arp"],
+  ["Level", "Tune", "Length", "Hall"], ["Beater", "Bend", "Drive", "Vary"]];
 function drawLive(st) {
   if (st === liveState) return;
   liveState = st;

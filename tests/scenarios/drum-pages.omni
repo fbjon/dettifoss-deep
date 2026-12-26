@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The drums' pages (SELECT): their settings in the ranges, by number for the editor, kept through a restart
+notips
+turn SELECT 5
+turn K1 -40
+turn K2 3
+turn K3 4
+wait 50
+expect setting156 -31
+expect setting157 3
+expect setting158 20
+turn K1 1
+turn K2 20
+turn SELECT 1
+turn K4 -30
+wait 50
+expect setting156 -30
+expect setting157 12
+expect setting163 -100
+tap PLAY
+wait 3000
+tap PLAY
+wait 8000
+reboot
+expect setting156 -30
+expect setting157 12
+expect setting158 20
+expect setting163 -100

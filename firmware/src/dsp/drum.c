@@ -12,7 +12,8 @@
  *   The variation  each stroke's level, pitch, place on the skin (the middle rounder, the rim more tone), brightness
  *                  and side; one soon after another moves between the note and the fifth over it; every third big one
  *                  is answered, softer, a third of a second later. Its own random numbers: the same strokes, the same
- *                  sound */
+ *                  sound
+ * THE PLAYER'S OWN (dr_drum_set, the DRUMS and STROKE pages): each 0 the drum as made */
 #define DM_M 6
 #define DM_Q 4u                                  /* the rate, divided */
 #define DM_SR (DR_SR / (float)DM_Q)
@@ -32,7 +33,7 @@ typedef struct {
     float inc, bend;                             /* the note (radians a sample), semitones over it now */
     float ph, dph, amp;                          /* the beater: 0..1 through its push, done at 1 */
     float nz, dnz, lp1, lp2, lpk;                /* the noise: its level, its fall, its low-passes */
-    float drv, gl, gr;
+    float drv, lvl, gl, gr;
     uint8_t live;
 } drum_t;
 static drum_t dm[2];
@@ -45,6 +46,22 @@ static struct {
     uint8_t last, high, nbig, live;              /* the bank struck last; on the fifth; the big strokes so far */
 } dh = {.seed = 0x2F6E2B1u, .since = 0xFFFFFFu, .ans = -1};
 
+static struct { float lvl, tune, len, hall, bright, bend, drive, vary; } dk = {1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+static float dm_g = 1.0f;                        /* the level, gliding */
+static void drum_set(int i, int v)               /* (dr_drum_set, from the queue) */
+{
+    const float x = (float)v * 0.01f;
+    switch (i) {
+    case DR_DK_LEVEL: dk.lvl = v <= -31 ? 0.0f : fm_db2lin((float)v); break;
+    case DR_DK_TUNE: dk.tune = (float)v; break;
+    case DR_DK_LENGTH: dk.len = fm_exp2f(1.6f * x); break;                      /* a third .. three times */
+    case DR_DK_HALL: dk.hall = x < 0.0f ? 1.0f + x : 1.0f + 1.5f * x; break;    /* none .. 2.5 times */
+    case DR_DK_BEATER: dk.bright = fm_exp2f(1.5f * x); break;
+    case DR_DK_BEND: dk.bend = x < 0.0f ? 1.0f + x : 1.0f + 2.0f * x; break;    /* none .. three times */
+    case DR_DK_DRIVE: dk.drive = fm_exp2f(2.5f * x); break;
+    default: dk.vary = 1.0f + x; break;                                         /* none .. twice */
+    }
+}
 static float dm_rnd(void)                        /* -1 .. 1 */
 {
     dh.seed = dh.seed * 1664525u + 1013904223u;
@@ -53,21 +70,23 @@ static float dm_rnd(void)                        /* -1 .. 1 */
 static void dm_hit(float s, float note)          /* a stroke on the next bank, s 0 .. 1 */
 {
     drum_t *d;
-    const float rim = 0.35f + 0.3f * dm_rnd() + 0.1f * s, a = fm_db2lin(-DM_SOFT * (1.0f - s) + 1.2f * dm_rnd());
+    const float rim = fm_clampf(0.35f + 0.3f * dk.vary * dm_rnd() + 0.1f * s, 0.0f, 1.0f);
+    const float a = fm_db2lin(-DM_SOFT * (1.0f - s) + 1.2f * dk.vary * dm_rnd());
     float pan;
     int i;
     dh.last ^= 1u;
     d = &dm[dh.last];
-    pan = (dh.last ? 0.16f : -0.16f) + 0.1f * dm_rnd();
-    d->inc = note_inc(note + 0.12f * dm_rnd()) * (float)DM_Q * 2.0f * FM_PI;
-    d->bend = 0.5f + 2.2f * s;
+    pan = (dh.last ? 0.16f : -0.16f) + 0.1f * dk.vary * dm_rnd();
+    d->inc = note_inc(note + dk.tune + 0.12f * dk.vary * dm_rnd()) * (float)DM_Q * 2.0f * FM_PI;
+    d->bend = (0.5f + 2.2f * s) * dk.bend;
     d->ph = 0.0f;
-    d->dph = 1.0f / ((0.011f - 0.007f * s) * DM_SR);
+    d->dph = fm_minf(dk.bright / ((0.011f - 0.007f * s) * DM_SR), 0.5f);
     d->amp = a * d->dph * (0.5f * FM_PI);        /* (the push's area: the same whatever its time) */
-    d->nz = a * (0.35f + 0.25f * s);
+    d->nz = a * (0.35f + 0.25f * s) * dk.bright;
     d->dnz = fm_exp2f(-10.0f / ((0.16f + 0.14f * s) * DM_SR));
-    d->lpk = fm_minf(2.0f * FM_PI * (260.0f + 1500.0f * s * s + 120.0f * dm_rnd()) * (1.0f / DM_SR), 0.9f);
-    d->drv = 0.8f + 0.9f * s;
+    d->lpk = fm_minf(2.0f * FM_PI * (260.0f + 1500.0f * s * s + 120.0f * dk.vary * dm_rnd()) * dk.bright * (1.0f / DM_SR), 0.9f);
+    d->drv = (0.8f + 0.9f * s) * dk.drive;
+    d->lvl = DM_LVL / fm_sqrtf(dk.drive);        /* (more drive: denser, about as loud) */
     for (i = 0; i < DM_M; i++)
         d->w[i] = DM_W[0][i] + (DM_W[1][i] - DM_W[0][i]) * rim;
     d->gl = fm_sqrtf(1.0f - pan);
@@ -80,14 +99,14 @@ static void drum_strike(int strength, int note)  /* (dr_drum, from the queue) */
 {
     float s = fm_clampf((float)strength * 0.01f, 0.0f, 1.0f), n = (float)note;
     if (dh.since < (uint32_t)(0.9f * DR_SR)) {   /* soon after the last: the note and its fifth in turn */
-        dh.high ^= 1u;
+        dh.high = dk.vary > 0.0f && !dh.high;
         s *= 0.92f;
     } else
-        dh.high = dh.since < (uint32_t)(2.5f * DR_SR) && dm_rnd() > 0.45f;
+        dh.high = dh.since < (uint32_t)(2.5f * DR_SR) && dm_rnd() > 0.45f && dk.vary > 0.0f;
     dm_hit(s, n + (dh.high ? 7.0f : 0.0f));
     dh.since = 0;
     dh.ans = -1;
-    if (s > 0.7f && ++dh.nbig % DM_ANS_EVERY == 0) {
+    if (s > 0.7f && dk.vary > 0.5f && ++dh.nbig % (dk.vary > 1.5f ? DM_ANS_EVERY - 1u : DM_ANS_EVERY) == 0) {
         dh.ans = (int32_t)((0.30f + 0.05f * dm_rnd()) * DR_SR);
         dh.as = 0.72f * s;
         dh.an = n + (dh.high ? 0.0f : 7.0f);
@@ -101,14 +120,14 @@ static void drum_clock(uint32_t n)
 }
 static void drum_bank(drum_t *d, float *ql, float *qr, uint32_t nq)   /* one bank's block, added */
 {
-    const float ring = dh.te * DM_HALL_RING;
+    const float ring = dh.te * DM_HALL_RING * dk.hall;
     float c[DM_M], s[DM_M], pk = 0.0f, f;
     uint32_t j;
     int i;
     d->bend -= d->bend * fm_minf((float)nq * (1.0f / (0.055f * DM_SR)), 1.0f);
     f = d->inc * fm_exp2f(d->bend * (1.0f / 12.0f));
     for (i = 0; i < DM_M; i++) {
-        const float k = fm_exp2f(-9.9657843f / (DM_T60[i] * DM_SR));
+        const float k = fm_exp2f(-9.9657843f / (DM_T60[i] * dk.len * DM_SR));
         c[i] = k * fm_cosf(f * DM_RAT[i]);
         s[i] = k * fm_sinf(f * DM_RAT[i]);
     }
@@ -130,7 +149,7 @@ static void drum_bank(drum_t *d, float *ql, float *qr, uint32_t nq)   /* one ban
             d->im[i] = a * s[i] + b * c[i];
             o += d->im[i];
         }
-        o = fm_tanhf(o * d->drv) * DM_LVL;
+        o = fm_tanhf(o * d->drv) * d->lvl;
         pk = fm_maxf(pk, fm_fabsf(o));
         ql[j] += o * d->gl;
         qr[j] += o * d->gr;
@@ -146,7 +165,8 @@ static void drum_bank(drum_t *d, float *ql, float *qr, uint32_t nq)   /* one ban
 static __attribute__((noinline)) void drum_run(float *l, float *r, float *v, uint32_t n, float *ql, float *qr)
 {
     const uint32_t nq = n / DM_Q;
-    const float g = dh.te * (DM_HALL_WASH * DM_LVL), up = 1.0f / (float)DM_Q, dr = 0.5f * DM_REV;
+    const float g = dh.te * (DM_HALL_WASH * DM_LVL) * dk.hall, up = 1.0f / (float)DM_Q, dr = 0.5f * DM_REV;
+    const float dg = (dk.lvl - dm_g) * fm_minf((float)n * (1.0f / (0.03f * DR_SR)), 1.0f) / (float)nq;
     float a = dh.ql, b = dh.qr;
     uint32_t j, i;
     for (j = 0; j < nq; j++) {
@@ -163,7 +183,8 @@ static __attribute__((noinline)) void drum_run(float *l, float *r, float *v, uin
     dh.te *= fm_exp2f(-9.9657843f / (DM_HALL_S * DR_SR) * (float)n);
     dh.tk += (2.0f * FM_PI * 110.0f / DM_SR - dh.tk) * fm_minf((float)n * (1.0f / (1.6f * DR_SR)), 1.0f);
     for (j = 0; j < nq; j++) {
-        const float da = (ql[j] - a) * up, db = (qr[j] - b) * up;
+        const float da = (ql[j] * (dm_g + dg) - a) * up, db = (qr[j] * (dm_g + dg) - b) * up;
+        dm_g += dg;
         for (i = 0; i < DM_Q; i++) {
             a += da;
             b += db;

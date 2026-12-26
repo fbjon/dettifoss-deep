@@ -2998,6 +2998,10 @@ static const pset_t PSET_T[] = {
     PSET("Mix lead", mix[2], 1, -LV_MIX_OFF, 6, 0), PSET("Mix arp", mix[3], 1, -LV_MIX_OFF, 6, 0),
     PSET("Expression", ex[0], 1, -100, 100, 0), PSET("Expr lead", ex[1], 1, -100, 100, 0),
     PSET("Expr aim", etg, 0, 0, LV_EX_N - 1, 0), PSET("Height mode", hmode, 0, 0, LV_HM_N - 1, 0),
+    PSET("Drum level", dk[0], 1, -LV_MIX_OFF, 6, 0), PSET("Drum tune", dk[1], 1, -12, 12, 0),
+    PSET("Drum length", dk[2], 1, -100, 100, 0), PSET("Drum hall", dk[3], 1, -100, 100, 0),
+    PSET("Drum beater", dk[4], 1, -100, 100, 0), PSET("Drum bend", dk[5], 1, -100, 100, 0),
+    PSET("Drum drive", dk[6], 1, -100, 100, 0), PSET("Drum vary", dk[7], 1, -100, 100, 0),
 };
 #define NPSET ((int)(sizeof PSET_T / sizeof PSET_T[0]))
 _Static_assert(DR_NPARAMS + NPSET <= 255, "a setting's number in one byte (main_fm1.c's 0x6C)");
@@ -3064,7 +3068,7 @@ void ui_setting_text(int i, int v, char *b)   /* as the screen says it (20 bytes
     case 9: t = ARP_DIV_NAME[v % DR_ARP_NDIV]; break;
     case 10: scopy(b, ARP_KIND_NAME[v / DR_ARP_NOCT % DR_ARP_NKIND]); scat(b, ARP_OCT_NAME[v % DR_ARP_NOCT]); return;
     case 12: t = v ? LEAD_NAME[(v - 1) % DR_LEAD_KINDS] : "Preset's"; break;
-    case 16: case 17: case 18: case 19:
+    case 16: case 17: case 18: case 19: case 24:
         if (v <= -LV_MIX_OFF)
             t = "off";
         break;

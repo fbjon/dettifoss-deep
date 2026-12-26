@@ -732,7 +732,7 @@ void dr_param_text(int i, int v, char *b)
 }
 
 /* -------------------------------------------------------------- commands --- */
-enum { C_SET, C_PLAY, C_VOICE, C_PANIC, C_SLIDE, C_LFO_RESET, C_PSLIDE, C_SEED, C_DUCK, C_GEST, C_CHORD, C_CHORD_GO, C_LEAD, C_PAD, C_ARP, C_MIX, C_EXPR, C_DRUM, C_FREEZE };
+enum { C_SET, C_PLAY, C_VOICE, C_PANIC, C_SLIDE, C_LFO_RESET, C_PSLIDE, C_SEED, C_DUCK, C_GEST, C_CHORD, C_CHORD_GO, C_LEAD, C_PAD, C_ARP, C_MIX, C_EXPR, C_DRUM, C_DRUM_SET, C_FREEZE };
 /* a load (boot, project_apply) posts every value at once, before the render drains any: the queue holds
  * them all (at 64 the last values of a saved sound were dropped at start-up, the macros among them; at 128 a test
  * setting the pad's 48 voices lost a third of them) */
@@ -781,6 +781,11 @@ void dr_lead(int note_c, int gate) { post(C_LEAD, gate ? 1 : 0, note_c); }
 void dr_drum(int strength, int note)
 {
     post(C_DRUM, strength < 0 ? 0 : strength > 100 ? 100 : strength, note < 0 ? 0 : note > 127 ? 127 : note);
+}
+void dr_drum_set(int what, int v)
+{
+    if (what >= 0 && what < DR_DK_N)
+        post(C_DRUM_SET, what, v);
 }
 void dr_rev_freeze(int on) { post(C_FREEZE, on != 0, 0); }
 void dr_lead_kind(int kind) { post(C_LEAD, 2, kind < 0 || kind >= DR_LEAD_KINDS ? 0 : kind); }
@@ -1094,6 +1099,7 @@ static float fade_rate(void)                      /* per sample: 0.05 s * 1200^(
 static void fx_clear(void);                      /* drone_fx.c, included below */
 static uint8_t rv_frz;                           /* ... the reverb's freeze held */
 static void drum_strike(int strength, int note); /* drum.c, included below */
+static void drum_set(int i, int v);
 static void macro_reset(void);                   /* the macros' moves at rest (below) */
 
 /* a rest (dr_chord_rest): the chord's notes released (cr.g, 1 .. 0, cr.g0 where the block began, cr.gr a sample's
@@ -3015,6 +3021,7 @@ static void drain(void)
                 grp[a].gtarget = b ? 1.0f : 0.0f;
             break;
         case C_DRUM: drum_strike(a, b); break;
+        case C_DRUM_SET: drum_set(a, b); break;
         case C_FREEZE: rv_frz = (uint8_t)a; break;
         case C_LEAD:
             if (a == 2) {                      /* the kind */
