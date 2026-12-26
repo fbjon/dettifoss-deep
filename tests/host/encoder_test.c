@@ -144,6 +144,26 @@ int main(void)
             CHECK(got == 10, "a half-cycle encoder, 10 detents, %d scans a state: %d", per, got);
         }
     }
+    /* a full-cycle knob held half way (state 3) and let go there twice learns the pair: each click then
+     * counts twice, until it has been let go on its own detent FM1_PAIR_DROP times running */
+    {
+        int d, k, p, r;
+        reset();
+        for (r = 0; r < 2; r++) {                     /* held half way, then back to the detent */
+            for (p = 0; p < (int)FM1_REST_FRAMES + 100; p++)
+                frame(3);
+            for (p = 0; p < (int)FM1_REST_FRAMES + 100; p++)
+                frame(0);
+        }
+        got = turn(10, 4, 0, 1);
+        CHECK(got == 20, "a full-cycle knob taught the pair counts each detent twice: %d", got);
+        for (d = 0; d < (int)FM1_PAIR_DROP; d++)      /* turned a click at a time, let go on each */
+            for (k = 0; k < 4; k++)
+                for (p = 0; p < (k == 3 ? (int)FM1_REST_FRAMES + 100 : 4); p++)
+                    frame(CW[k]);
+        got = turn(10, 4, 0, 1);
+        CHECK(got == 10, "... and once again after being let go on its detents: %d", got);
+    }
     printf(fails ? "encoder: %d FAILED\n" : "encoder: ok\n", fails);
     return fails != 0;
 }
